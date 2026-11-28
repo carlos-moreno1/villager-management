@@ -1,41 +1,18 @@
 package cl.ucm.villagermanagement.models
 
 /**
- * Representa un usuario de un servidor.
+ * Representa una cuenta de usuario global dentro de la aplicación.
  *
- * @param password Contraseña privada con la que accede un usuario a su cuenta.
- * @property nickname Nombre con el que se identifica la cuenta del usuario.
- * @property rango Nivel de permisos de tipo [RangoUsuario] (inicia siempre en [RangoUsuario.NOOB]).
+ * Puede participar en múltiples servidores o mundos con distintos rangos.
+ *
+ * @param password Contraseña privada con la que accede el usuario a su cuenta.
+ * @property nickname Nombre único con el que se identifica la cuenta del usuario.
  * @throws IllegalArgumentException Si [nickname] o [password] están en blanco.
  */
 class Usuario(val nickname: String, private val password: String) {
     init {
         require(nickname.isNotBlank()) { "Nickname should not be empty" }
         require(password.isNotBlank()) { "Password should not be empty" }
-    }
-
-    var rango: RangoUsuario = RangoUsuario.NOOB
-        private set
-
-    /**
-     * Cambia el [rango] del usuario por un rango activo válido (distinto de [RangoUsuario.OWNER]
-     * y [RangoUsuario.BANEADO]).
-     *
-     * @param nuevoRango Nuevo rango que tendrá el usuario.
-     * @return `true` si el rango fue actualizado; `false` si se intentó asignar un rango restringido.
-     */
-    fun cambiarRango(nuevoRango: RangoUsuario): Boolean {
-        if (nuevoRango == RangoUsuario.OWNER || nuevoRango == RangoUsuario.BANEADO) return false
-        this.rango = nuevoRango
-        return true
-    }
-
-    internal fun asignarOwner() {
-        this.rango = RangoUsuario.OWNER
-    }
-
-    internal fun asignarBaneado() {
-        this.rango = RangoUsuario.BANEADO
     }
 
     /**
@@ -48,5 +25,15 @@ class Usuario(val nickname: String, private val password: String) {
         return password == this.password
     }
 
-    override fun toString(): String = "$nickname [$rango]"
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is Usuario) return false
+        return nickname.equals(other.nickname, ignoreCase = true)
+    }
+
+    override fun hashCode(): Int {
+        return nickname.lowercase().hashCode()
+    }
+
+    override fun toString(): String = nickname
 }

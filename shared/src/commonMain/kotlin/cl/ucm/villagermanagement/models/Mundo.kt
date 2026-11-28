@@ -4,9 +4,9 @@ package cl.ucm.villagermanagement.models
  * Representa un mundo base dentro del sistema de gestión.
  *
  * Centraliza el almacenamiento, consultas y operaciones sobre los aldeanos
- * registrados, dejando la gestión de usuarios y autenticación a sus subclases.
+ * registrados.
  *
- * @property ip Dirección IP o identificador de red del mundo.
+ * @property ip Dirección IP del mundo.
  * @throws IllegalArgumentException Si [ip] está en blanco.
  */
 abstract class Mundo(val ip: String) {
@@ -52,6 +52,22 @@ abstract class Mundo(val ip: String) {
      */
     abstract fun cantidadUsuarios(): Int
 
+    /**
+     * Comprueba si un [Usuario] forma parte de este mundo.
+     *
+     * @param usuario Instancia de [Usuario] a verificar.
+     * @return `true` si el usuario pertenece al mundo; `false` en caso contrario.
+     */
+    abstract fun tieneUsuario(usuario: Usuario): Boolean
+
+    /**
+     * Obtiene el [RangoUsuario] que posee un [Usuario] dentro de este mundo.
+     *
+     * @param usuario Instancia de [Usuario] a consultar.
+     * @return El [RangoUsuario] asignado en este mundo, o `null` si no pertenece a él.
+     */
+    abstract fun obtenerRangoUsuario(usuario: Usuario): RangoUsuario?
+
     // Gestión lista de aldeanos
 
     /**
@@ -89,7 +105,7 @@ abstract class Mundo(val ip: String) {
     }
 
     /**
-     * Actualiza las coordenadas espaciales (X, Y, Z) de un aldeano existente.
+     * Actualiza las coordenadas (X, Y, Z) de un aldeano existente.
      *
      * @param id Identificador del [Aldeano].
      * @param nuevaPosicion Arreglo de 3 enteros con las coordenadas.
@@ -114,7 +130,7 @@ abstract class Mundo(val ip: String) {
     }
 
     /**
-     * Añade un nuevo intercambio comercial a un aldeano existente.
+     * Añade un nuevo intercambio a un aldeano existente.
      *
      * @param id Identificador del [Aldeano].
      * @param trade Objeto [Trade] a agregar.
@@ -126,7 +142,7 @@ abstract class Mundo(val ip: String) {
     }
 
     /**
-     * Elimina un intercambio comercial de un aldeano según su posición visible (base 1).
+     * Elimina un intercambio de un aldeano según su posición visible.
      *
      * @param id Identificador del [Aldeano].
      * @param index Número de lista del intercambio (comenzando en 1).
@@ -152,8 +168,7 @@ abstract class Mundo(val ip: String) {
 /**
  * Representa un mundo local de un solo jugador.
  *
- * Asigna automáticamente el rango [RangoUsuario.OWNER] al propietario recibido
- * al momento de crear la instancia.
+ * Vinculado a un único [Usuario] como propietario del mundo.
  *
  * @property owner Único usuario propietario y jugador del mundo.
  * @param ip Dirección local del mundo (por defecto `"localhost"`).
@@ -164,16 +179,30 @@ class Singleplayer(
     ip: String = "localhost"
 ) : Mundo(ip) {
 
-    init {
-        owner.asignarOwner()
-    }
-
     /**
      * Devuelve siempre `1`, ya que un mundo de un jugador solo admite a su propietario.
      *
      * @return `1`.
      */
     override fun cantidadUsuarios(): Int = 1
+
+    /**
+     * Verifica si el [usuario] corresponde al propietario del mundo.
+     *
+     * @param usuario Instancia de [Usuario] a comprobar.
+     * @return `true` si es el [owner]; `false` en caso contrario.
+     */
+    override fun tieneUsuario(usuario: Usuario): Boolean = owner == usuario
+
+    /**
+     * Devuelve [RangoUsuario.OWNER] si el [usuario] es el propietario, o `null` en caso contrario.
+     *
+     * @param usuario Instancia de [Usuario] a consultar.
+     * @return [RangoUsuario.OWNER] o `null`.
+     */
+    override fun obtenerRangoUsuario(usuario: Usuario): RangoUsuario? {
+        return if (tieneUsuario(usuario)) RangoUsuario.OWNER else null
+    }
 
     /**
      * Verifica que el [nickname] y [password] correspondan al propietario del mundo.
@@ -188,13 +217,14 @@ class Singleplayer(
 }
 
 /**
- * Representa un servidor multijugador con soporte para múltiples usuarios y sanciones.
+ * Representa un servidor multijugador.
  *
- * Registra al propietario inicial con rango [RangoUsuario.OWNER] e impide la creación
- * o ascenso de otros propietarios.
+ * Asocia cada [Usuario] miembro con su respectivo [RangoUsuario] específico
+ * para este servidor, permitiendo que un mismo usuario tenga diferentes rangos
+ * en distintos servidores.
  *
  * @param ip Dirección IP del servidor.
- * @param owner Usuario creador que recibirá el rango único [RangoUsuario.OWNER].
+ * @param owner Usuario creador que recibirá el rango único [RangoUsuario.OWNER] en este servidor.
  * @throws IllegalArgumentException Si [ip] está en blanco.
  */
 class Multiplayer(
@@ -202,12 +232,11 @@ class Multiplayer(
     owner: Usuario
 ) : Mundo(ip) {
 
-    private val usuarios: MutableList<Usuario> = mutableListOf()
+    private val miembros: MutableMap<Usuario, RangoUsuario> = mutableMapOf()
     private val historialBaneos: MutableList<RegistroBaneo> = mutableListOf()
 
     init {
-        owner.asignarOwner()
-        usuarios.add(owner)
+        miembros[owner] = RangoUsuario.OWNER
     }
 
     /**
@@ -226,16 +255,39 @@ class Multiplayer(
     /**
      * Devuelve la cantidad total de usuarios registrados en el servidor.
      *
-     * @return Número entero de usuarios en la lista.
+     * @return Número entero de usuarios asociados.
      */
-    override fun cantidadUsuarios(): Int = usuarios.size
+    override fun cantidadUsuarios(): Int = miembros.size
+
+    /**
+     * Comprueba si un [Usuario] está registrado en este servidor.
+     *
+     * @param usuario Instancia de [Usuario] a verificar.
+     * @return `true` si el usuario es miembro del servidor; `false` en caso contrario.
+     */
+    override fun tieneUsuario(usuario: Usuario): Boolean = miembros.containsKey(usuario)
+
+    /**
+     * Obtiene el [RangoUsuario] asignado a un [Usuario] dentro de este servidor.
+     *
+     * @param usuario Instancia de [Usuario] a consultar.
+     * @return El [RangoUsuario] dentro del servidor, o `null` si no es miembro.
+     */
+    override fun obtenerRangoUsuario(usuario: Usuario): RangoUsuario? = miembros[usuario]
+
+    /**
+     * Obtiene una copia de solo lectura con los usuarios miembros y su rango en este servidor.
+     *
+     * @return Mapa inmutable de [Usuario] a [RangoUsuario].
+     */
+    fun obtenerMiembros(): Map<Usuario, RangoUsuario> = miembros.toMap()
 
     /**
      * Obtiene una copia de solo lectura de los usuarios registrados en el servidor.
      *
      * @return Lista inmutable de [Usuario].
      */
-    fun obtenerUsuarios(): List<Usuario> = usuarios.toList()
+    fun obtenerUsuarios(): List<Usuario> = miembros.keys.toList()
 
     /**
      * Obtiene una copia de solo lectura del historial de baneos aplicados.
@@ -247,53 +299,74 @@ class Multiplayer(
     // Gestión lista de usuarios
 
     /**
-     * Autentica a un usuario registrado verificando su contraseña y que no esté baneado.
+     * Autentica a un usuario registrado verificando su contraseña y que no esté baneado en este servidor.
      *
      * @param nickname Nombre de usuario ingresado.
      * @param password Contraseña ingresada.
-     * @return `true` si el usuario existe, no tiene rango [RangoUsuario.BANEADO] y su contraseña coincide; `false` en caso contrario.
+     * @return `true` si el usuario pertenece al servidor, no tiene rango [RangoUsuario.BANEADO] y su contraseña coincide; `false` en caso contrario.
      */
     override fun autenticarUsuario(nickname: String, password: String): Boolean {
         val nicknameLimpio = nickname.trim()
-        val usuarioRegistrado = usuarios.find {
-            it.nickname.equals(nicknameLimpio, ignoreCase = true)
+        val entrada = miembros.entries.find { (user, _) ->
+            user.nickname.equals(nicknameLimpio, ignoreCase = true)
         } ?: return false
 
-        return usuarioRegistrado.rango != RangoUsuario.BANEADO &&
+        val (usuarioRegistrado, rangoEnServidor) = entrada
+        return rangoEnServidor != RangoUsuario.BANEADO &&
                 usuarioRegistrado.verificarPassword(password)
     }
 
     /**
-     * Registra un nuevo usuario en el servidor con un rango activo válido.
+     * Vincula un [Usuario] existente al servidor con un rango activo válido.
      *
-     * @param user Instancia de [Usuario] a registrar.
-     * @param rango Rango inicial asignado (por defecto [RangoUsuario.NOOB]). No permite [RangoUsuario.OWNER] ni [RangoUsuario.BANEADO].
-     * @return `true` si el usuario fue registrado; `false` si el rango es inválido o el nickname ya existe.
+     * @param user Instancia de [Usuario] a agregar.
+     * @param rango Rango asignado en este servidor (por defecto [RangoUsuario.NOOB]). No permite [RangoUsuario.OWNER] ni [RangoUsuario.BANEADO].
+     * @return `true` si el usuario fue vinculado; `false` si el rango es inválido o el usuario ya pertenece al servidor.
      */
     fun agregarUsuario(user: Usuario, rango: RangoUsuario = RangoUsuario.NOOB): Boolean {
         if (rango == RangoUsuario.OWNER || rango == RangoUsuario.BANEADO) return false
-        if (user.rango == RangoUsuario.OWNER || user.rango == RangoUsuario.BANEADO) return false
-        if (usuarios.any { it.nickname.equals(user.nickname, ignoreCase = true) }) return false
+        if (miembros.containsKey(user)) return false
 
-        user.cambiarRango(rango)
-        return usuarios.add(user)
+        miembros[user] = rango
+        return true
     }
 
     /**
-     * Elimina un usuario del servidor por su nickname, protegiendo siempre al [RangoUsuario.OWNER].
+     * Cambia el [RangoUsuario] de un miembro dentro de este servidor.
+     *
+     * @param nickname Nombre del usuario a modificar.
+     * @param nuevoRango Nuevo rango a asignar (no permite [RangoUsuario.OWNER] ni [RangoUsuario.BANEADO]).
+     * @return `true` si el rango fue actualizado; `false` si el usuario no existe, es el propietario o el rango es restringido.
+     */
+    fun cambiarRangoUsuario(nickname: String, nuevoRango: RangoUsuario): Boolean {
+        if (nuevoRango == RangoUsuario.OWNER || nuevoRango == RangoUsuario.BANEADO) return false
+        val nicknameLimpio = nickname.trim()
+        val user = miembros.keys.find { it.nickname.equals(nicknameLimpio, ignoreCase = true) } ?: return false
+        val rangoActual = miembros[user]
+
+        if (rangoActual == RangoUsuario.OWNER || rangoActual == RangoUsuario.BANEADO) return false
+
+        miembros[user] = nuevoRango
+        return true
+    }
+
+    /**
+     * Desvincula a un usuario del servidor por su nickname, protegiendo siempre al [RangoUsuario.OWNER].
      *
      * @param nickname Nombre del usuario a eliminar.
-     * @return `true` si fue eliminado; `false` si no existe o es el propietario del servidor.
+     * @return `true` si fue removido; `false` si no existe o es el propietario del servidor.
      */
     fun eliminarUsuario(nickname: String): Boolean {
         val nicknameLimpio = nickname.trim()
-        return usuarios.removeIf {
-            it.rango != RangoUsuario.OWNER && it.nickname.equals(nicknameLimpio, ignoreCase = true)
-        }
+        val user = miembros.keys.find { it.nickname.equals(nicknameLimpio, ignoreCase = true) } ?: return false
+        if (miembros[user] == RangoUsuario.OWNER) return false
+
+        return miembros.remove(user) != null
     }
 
     /**
-     * Sanciona a un usuario asignándole el rango [RangoUsuario.BANEADO] y dejando constancia en el historial.
+     * Sanciona a un miembro asignándole el rango [RangoUsuario.BANEADO] en este servidor
+     * y dejando constancia en el historial.
      *
      * @param nickname Nombre del usuario a sancionar.
      * @param responsable Nombre de quien ejecuta la sanción.
@@ -302,13 +375,14 @@ class Multiplayer(
      */
     fun banearUsuario(nickname: String, responsable: String, motivo: String): Boolean {
         val nicknameLimpio = nickname.trim()
-        val user = usuarios.find { it.nickname.equals(nicknameLimpio, ignoreCase = true) }
+        val user = miembros.keys.find { it.nickname.equals(nicknameLimpio, ignoreCase = true) } ?: return false
+        val rangoActual = miembros[user]
 
-        if (user == null || user.rango == RangoUsuario.OWNER || user.rango == RangoUsuario.BANEADO) {
+        if (rangoActual == RangoUsuario.OWNER || rangoActual == RangoUsuario.BANEADO) {
             return false
         }
 
-        user.asignarBaneado()
+        miembros[user] = RangoUsuario.BANEADO
         registrarBaneo(user.nickname, responsable.trim(), motivo.trim())
         return true
     }
