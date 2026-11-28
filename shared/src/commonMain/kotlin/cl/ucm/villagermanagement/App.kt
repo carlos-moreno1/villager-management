@@ -1,93 +1,69 @@
 package cl.ucm.villagermanagement
 
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Face
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import cl.ucm.villagermanagement.models.Multiplayer
 import cl.ucm.villagermanagement.models.Mundo
 import cl.ucm.villagermanagement.models.Singleplayer
 import cl.ucm.villagermanagement.models.Usuario
-import cl.ucm.villagermanagement.screens.AldeanosScreen
-import cl.ucm.villagermanagement.screens.ConfigScreen
-import cl.ucm.villagermanagement.screens.HomeScreen
-import cl.ucm.villagermanagement.screens.InicioScreen
-import cl.ucm.villagermanagement.screens.UserScreen
+import cl.ucm.villagermanagement.screens.*
 
 @Composable
 fun App() {
     val navController = rememberNavController()
 
-    // Lista de servidores/mundos de ejemplo basados en tus modelos
-    val servidores by remember {
-        mutableStateOf(
-            listOf<Mundo>(
-                Multiplayer(ip = "play.ucmcraft.cl", owner = Usuario("AdminUCM", "1234")),
-                Multiplayer(ip = "mc.survival.net", owner = Usuario("Steve", "1234")),
-                Singleplayer(owner = Usuario("JugadorLocal", "1234"))
-            )
-        )
-    }
-
-    var servidorSeleccionado by remember { mutableStateOf<Mundo?>(null) }
+    // Datos de ejemplo basados en tus modelos para visualizar el esqueleto
+    val usuarioActual by remember { mutableStateOf(Usuario("Steve", "1234")) }
+    val mundoActual by remember { mutableStateOf<Mundo?>(Singleplayer(owner = usuarioActual)) }
 
     NavHost(
         navController = navController,
-        startDestination = "inicio"
+        startDestination = "auth"
     ) {
-        // 1. Pantalla inicial con lista de servidores y modal de Login/Register
-        composable("inicio") {
-            InicioScreen(
-                servidores = servidores,
-                onIngresoExitoso = { mundo ->
-                    servidorSeleccionado = mundo
-                    navController.navigate("panel_principal")
+        composable("auth") {
+            AuthScreen(
+                onAuthSuccess = {
+                    navController.navigate("main")
                 }
             )
         }
 
-        // 2. Contenedor con barra lateral para Home, Aldeanos, Usuarios y Configuración
-        composable("panel_principal") {
-            PanelNavegacionLateral(
-                servidor = servidorSeleccionado,
-                onSalirServidor = {
-                    servidorSeleccionado = null
-                    navController.popBackStack()
-                }
+        composable("main") {
+            MainNavigationLayout(
+                usuario = usuarioActual,
+                mundoActual = mundoActual
             )
         }
     }
 }
 
 @Composable
-fun PanelNavegacionLateral(
-    servidor: Mundo?,
-    onSalirServidor: () -> Unit
+fun MainNavigationLayout(
+    usuario: Usuario,
+    mundoActual: Mundo?
 ) {
     val innerNavController = rememberNavController()
     var rutaActual by remember { mutableStateOf("home") }
 
+    // Obtiene el rango del usuario en el mundo actual usando el método de Mundo
+    val rangoTexto = mundoActual?.obtenerRangoUsuario(usuario)?.nombreVisible ?: "Sin rango"
+
     Scaffold { innerPadding ->
-        Row(modifier = Modifier.fillMaxSize()) {
-            // Barra lateral (Rail, como se muestra en la estructura de Scaffold del PDF)
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            // 1. BARRA LATERAL IZQUIERDA
             NavigationRail(modifier = Modifier.fillMaxHeight()) {
                 NavigationRailItem(
                     selected = rutaActual == "home",
@@ -99,55 +75,114 @@ fun PanelNavegacionLateral(
                     label = { Text("Home") }
                 )
                 NavigationRailItem(
-                    selected = rutaActual == "aldeanos",
+                    selected = rutaActual == "worlds",
                     onClick = {
-                        rutaActual = "aldeanos"
-                        innerNavController.navigate("aldeanos")
+                        rutaActual = "worlds"
+                        innerNavController.navigate("worlds")
                     },
-                    icon = { Icon(Icons.Default.Face, contentDescription = "Aldeanos") },
-                    label = { Text("Aldeanos") }
+                    icon = { Icon(Icons.Default.Public, contentDescription = "Worlds") },
+                    label = { Text("Worlds") }
                 )
                 NavigationRailItem(
-                    selected = rutaActual == "usuarios",
+                    selected = rutaActual == "villagers",
                     onClick = {
-                        rutaActual = "usuarios"
-                        innerNavController.navigate("usuarios")
+                        rutaActual = "villagers"
+                        innerNavController.navigate("villagers")
                     },
-                    icon = { Icon(Icons.Default.Person, contentDescription = "Usuarios") },
-                    label = { Text("Usuarios") }
+                    icon = { Icon(Icons.Default.Face, contentDescription = "Villagers") },
+                    label = { Text("Villagers") }
                 )
                 NavigationRailItem(
-                    selected = rutaActual == "config",
+                    selected = rutaActual == "settings",
                     onClick = {
-                        rutaActual = "config"
-                        innerNavController.navigate("config")
+                        rutaActual = "settings"
+                        innerNavController.navigate("settings")
                     },
-                    icon = { Icon(Icons.Default.Settings, contentDescription = "Configuración") },
-                    label = { Text("Config") }
+                    icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
+                    label = { Text("Settings") }
                 )
             }
 
-            // Grafo de navegación interior para las 4 pantallas
-            NavHost(
-                navController = innerNavController,
-                startDestination = "home",
-                modifier = Modifier.fillMaxSize()
-            ) {
-                composable("home") {
-                    HomeScreen(
-                        innerPadding = innerPadding,
-                        servidor = servidor,
-                        onSalir = onSalirServidor
-                    )
+            VerticalDivider()
+
+            // 2. COLUMNA DERECHA: BARRA HORIZONTAL SUPERIOR + CONTENIDO DE PANTALLA
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Barra superior separada en dos secciones
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(64.dp)
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    // Sección izquierda (mayor longitud): Foto perfil + Nickname (Rango)
+                    Row(
+                        modifier = Modifier
+                            .weight(0.7f)
+                            .fillMaxHeight(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .border(1.dp, MaterialTheme.colorScheme.outline),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Person,
+                                contentDescription = "Foto de perfil"
+                            )
+                        }
+
+                        Text(
+                            text = "${usuario.nickname} ($rangoTexto)",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+
+                    VerticalDivider(modifier = Modifier.height(36.dp))
+
+                    // Sección derecha (proporción horizontal menor): Foto mundo + IP
+                    Row(
+                        modifier = Modifier
+                            .weight(0.3f)
+                            .fillMaxHeight(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .border(1.dp, MaterialTheme.colorScheme.outline),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Dns,
+                                contentDescription = "Foto del mundo"
+                            )
+                        }
+
+                        Text(
+                            text = mundoActual?.ip ?: "Sin mundo",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
                 }
-                composable("aldeanos") {
-                    AldeanosScreen(innerPadding = innerPadding)
-                }
-                composable("usuarios") {
-                    UserScreen(innerPadding = innerPadding)
-                }
-                composable("config") {
-                    ConfigScreen(innerPadding = innerPadding)
+
+                HorizontalDivider()
+
+                // Área principal donde se cargan Home, Worlds, Villagers o Settings
+                NavHost(
+                    navController = innerNavController,
+                    startDestination = "home",
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    composable("home") { HomeScreen() }
+                    composable("worlds") { WorldsScreen() }
+                    composable("villagers") { VillagersScreen() }
+                    composable("settings") { SettingsScreen() }
                 }
             }
         }
