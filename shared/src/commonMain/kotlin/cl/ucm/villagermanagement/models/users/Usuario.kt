@@ -1,4 +1,4 @@
-package cl.ucm.villagermanagement.models
+package cl.ucm.villagermanagement.models.users
 
 /**
  * Representa una cuenta de usuario global dentro de la aplicación.

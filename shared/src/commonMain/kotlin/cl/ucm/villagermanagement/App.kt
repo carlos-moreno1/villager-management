@@ -14,7 +14,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import cl.ucm.villagermanagement.models.Mundo
 import cl.ucm.villagermanagement.models.Singleplayer
-import cl.ucm.villagermanagement.models.Usuario
+import cl.ucm.villagermanagement.models.users.Usuario
 import cl.ucm.villagermanagement.screens.*
 
 @Composable

@@ -1,4 +1,4 @@
-package cl.ucm.villagermanagement.models
+package cl.ucm.villagermanagement.models.villagers
 
 /**
  * Representa un intercambio de un [Aldeano].
