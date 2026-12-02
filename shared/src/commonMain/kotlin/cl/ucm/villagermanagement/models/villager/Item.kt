@@ -1,4 +1,4 @@
-package cl.ucm.villagermanagement.models.villagers
+package cl.ucm.villagermanagement.models.villager
 
 enum class ItemCategory {
     FARMING_AND_FOOD,       // Farmer, Butcher

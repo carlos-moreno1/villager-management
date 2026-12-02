@@ -1,11 +1,11 @@
 package cl.ucm.villagermanagement.models
 
-import cl.ucm.villagermanagement.models.users.RangoUsuario
-import cl.ucm.villagermanagement.models.users.RegistroBaneo
-import cl.ucm.villagermanagement.models.users.Usuario
-import cl.ucm.villagermanagement.models.villagers.Aldeano
-import cl.ucm.villagermanagement.models.villagers.TipoProfesion
-import cl.ucm.villagermanagement.models.villagers.Trade
+import cl.ucm.villagermanagement.models.user.RangoUsuario
+import cl.ucm.villagermanagement.models.user.RegistroBaneo
+import cl.ucm.villagermanagement.models.user.Usuario
+import cl.ucm.villagermanagement.models.villager.Aldeano
+import cl.ucm.villagermanagement.models.villager.TipoProfesion
+import cl.ucm.villagermanagement.models.villager.Trade
 
 /**
  * Representa un mundo base dentro del sistema de gestión.
@@ -60,18 +60,18 @@ abstract class Mundo(val ip: String) {
     abstract fun cantidadUsuarios(): Int
 
     /**
-     * Comprueba si un [cl.ucm.villagermanagement.models.users.Usuario] forma parte de este mundo.
+     * Comprueba si un [cl.ucm.villagermanagement.models.user.Usuario] forma parte de este mundo.
      *
-     * @param usuario Instancia de [cl.ucm.villagermanagement.models.users.Usuario] a verificar.
+     * @param usuario Instancia de [cl.ucm.villagermanagement.models.user.Usuario] a verificar.
      * @return `true` si el usuario pertenece al mundo; `false` en caso contrario.
      */
     abstract fun tieneUsuario(usuario: Usuario): Boolean
 
     /**
-     * Obtiene el [cl.ucm.villagermanagement.models.users.RangoUsuario] que posee un [Usuario] dentro de este mundo.
+     * Obtiene el [cl.ucm.villagermanagement.models.user.RangoUsuario] que posee un [Usuario] dentro de este mundo.
      *
      * @param usuario Instancia de [Usuario] a consultar.
-     * @return El [cl.ucm.villagermanagement.models.users.RangoUsuario] asignado en este mundo, o `null` si no pertenece a él.
+     * @return El [cl.ucm.villagermanagement.models.user.RangoUsuario] asignado en este mundo, o `null` si no pertenece a él.
      */
     abstract fun obtenerRangoUsuario(usuario: Usuario): RangoUsuario?
 
@@ -127,7 +127,7 @@ abstract class Mundo(val ip: String) {
      * Cambia la profesión de un aldeano existente, limpiando sus intercambios previos.
      *
      * @param id Identificador del [Aldeano].
-     * @param nuevaProfesion Nueva profesión de tipo [cl.ucm.villagermanagement.models.villagers.TipoProfesion].
+     * @param nuevaProfesion Nueva profesión de tipo [cl.ucm.villagermanagement.models.villager.TipoProfesion].
      * @return `true` si el aldeano fue encontrado y actualizado; `false` en caso contrario.
      */
     fun editarProfesionAldeano(id: Int, nuevaProfesion: TipoProfesion): Boolean {
@@ -140,7 +140,7 @@ abstract class Mundo(val ip: String) {
      * Añade un nuevo intercambio a un aldeano existente.
      *
      * @param id Identificador del [Aldeano].
-     * @param trade Objeto [cl.ucm.villagermanagement.models.villagers.Trade] a agregar.
+     * @param trade Objeto [cl.ucm.villagermanagement.models.villager.Trade] a agregar.
      * @return `true` si el intercambio fue añadido; `false` si el aldeano no existe, no puede comerciar o ya posee el tradeo.
      */
     fun agregarTradeoAldeano(id: Int, trade: Trade): Boolean {

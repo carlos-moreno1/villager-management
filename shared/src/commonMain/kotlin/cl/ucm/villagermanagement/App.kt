@@ -14,7 +14,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import cl.ucm.villagermanagement.models.Mundo
 import cl.ucm.villagermanagement.models.Singleplayer
-import cl.ucm.villagermanagement.models.users.Usuario
+import cl.ucm.villagermanagement.models.user.Usuario
 import cl.ucm.villagermanagement.screens.*
 
 @Composable
@@ -54,7 +54,7 @@ fun MainNavigationLayout(
     val innerNavController = rememberNavController()
     var rutaActual by remember { mutableStateOf("home") }
 
-    // Obtiene el rango del usuario en el mundo actual usando el método de Mundo
+    // Obtiene el rango del usuario en el mundo actual
     val rangoTexto = mundoActual?.obtenerRangoUsuario(usuario)?.nombreVisible ?: "Sin rango"
 
     Scaffold { innerPadding ->
@@ -84,10 +84,10 @@ fun MainNavigationLayout(
                     label = { Text("Worlds") }
                 )
                 NavigationRailItem(
-                    selected = rutaActual == "villagers",
+                    selected = rutaActual == "villager",
                     onClick = {
-                        rutaActual = "villagers"
-                        innerNavController.navigate("villagers")
+                        rutaActual = "villager"
+                        innerNavController.navigate("villager")
                     },
                     icon = { Icon(Icons.Default.Face, contentDescription = "Villagers") },
                     label = { Text("Villagers") }
@@ -105,9 +105,9 @@ fun MainNavigationLayout(
 
             VerticalDivider()
 
-            // 2. COLUMNA DERECHA: BARRA HORIZONTAL SUPERIOR + CONTENIDO DE PANTALLA
+            // BARRA HORIZONTAL SUPERIOR + CONTENIDO DE PANTALLA
             Column(modifier = Modifier.fillMaxSize()) {
-                // Barra superior separada en dos secciones
+                // Barra superior
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -116,7 +116,7 @@ fun MainNavigationLayout(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Sección izquierda (mayor longitud): Foto perfil + Nickname (Rango)
+                    // Sección izquierda: Foto perfil + Nickname (Rango)
                     Row(
                         modifier = Modifier
                             .weight(0.7f)
@@ -144,7 +144,7 @@ fun MainNavigationLayout(
 
                     VerticalDivider(modifier = Modifier.height(36.dp))
 
-                    // Sección derecha (proporción horizontal menor): Foto mundo + IP
+                    // Sección derecha: Foto mundo + IP
                     Row(
                         modifier = Modifier
                             .weight(0.3f)
@@ -173,7 +173,6 @@ fun MainNavigationLayout(
 
                 HorizontalDivider()
 
-                // Área principal donde se cargan Home, Worlds, Villagers o Settings
                 NavHost(
                     navController = innerNavController,
                     startDestination = "home",
@@ -181,7 +180,7 @@ fun MainNavigationLayout(
                 ) {
                     composable("home") { HomeScreen() }
                     composable("worlds") { WorldsScreen() }
-                    composable("villagers") { VillagersScreen() }
+                    composable("villager") { VillagersScreen() }
                     composable("settings") { SettingsScreen() }
                 }
             }

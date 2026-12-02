@@ -1,4 +1,4 @@
-package cl.ucm.villagermanagement.models.users
+package cl.ucm.villagermanagement.models.user
 
 data class RegistroBaneo(
     val usuarioBaneado: String,

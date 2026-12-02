@@ -32,7 +32,6 @@ fun AuthScreen(
                 textAlign = TextAlign.Center
             )
 
-            // Contenedor centrado para el espacio genérico de Login / Register
             Box(
                 modifier = Modifier
                     .fillMaxSize()

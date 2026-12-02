@@ -1,4 +1,4 @@
-package cl.ucm.villagermanagement.models.users
+package cl.ucm.villagermanagement.models.user
 
 enum class RangoUsuario(val nombreVisible: String) {
     BANEADO("Baneado"),

@@ -1,4 +1,4 @@
-package cl.ucm.villagermanagement.models.villagers
+package cl.ucm.villagermanagement.models.villager
 
 /**
  * Representa las profesiones que puede adquirir un [Aldeano].
