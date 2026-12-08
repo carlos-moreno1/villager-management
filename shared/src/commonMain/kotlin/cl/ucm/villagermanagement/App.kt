@@ -3,6 +3,7 @@ package cl.ucm.villagermanagement
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,16 +15,18 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import cl.ucm.villagermanagement.models.Mundo
 import cl.ucm.villagermanagement.models.Singleplayer
+import cl.ucm.villagermanagement.models.user.GestorUsuarios
 import cl.ucm.villagermanagement.models.user.Usuario
 import cl.ucm.villagermanagement.screens.*
 
 @Composable
 fun App() {
     val navController = rememberNavController()
+    val gestorUsuarios = remember { GestorUsuarios() }
 
-    // Datos de ejemplo basados en tus modelos para visualizar el esqueleto
-    val usuarioActual by remember { mutableStateOf(Usuario("Steve", "1234")) }
-    val mundoActual by remember { mutableStateOf<Mundo?>(Singleplayer(owner = usuarioActual)) }
+    // Usuario autenticado y mundo activo. Ambos son null hasta que se inicia sesión.
+    var usuarioActual by remember { mutableStateOf<Usuario?>(null) }
+    var mundoActual by remember { mutableStateOf<Mundo?>(null) }
 
     NavHost(
         navController = navController,
@@ -31,17 +34,33 @@ fun App() {
     ) {
         composable("auth") {
             AuthScreen(
-                onAuthSuccess = {
-                    navController.navigate("main")
+                gestorUsuarios = gestorUsuarios,
+                onAuthSuccess = { usuario ->
+                    usuarioActual = usuario
+                    mundoActual = Singleplayer(owner = usuario)
+                    navController.navigate("main") {
+                        popUpTo("auth") { inclusive = true }
+                    }
                 }
             )
         }
 
         composable("main") {
-            MainNavigationLayout(
-                usuario = usuarioActual,
-                mundoActual = mundoActual
-            )
+            val usuario = usuarioActual
+            val mundo = mundoActual
+            if (usuario != null && mundo != null) {
+                MainNavigationLayout(
+                    usuario = usuario,
+                    mundoActual = mundo,
+                    onLogout = {
+                        navController.navigate("auth") {
+                            popUpTo("main") { inclusive = true }
+                        }
+                        usuarioActual = null
+                        mundoActual = null
+                    }
+                )
+            }
         }
     }
 }
@@ -49,7 +68,8 @@ fun App() {
 @Composable
 fun MainNavigationLayout(
     usuario: Usuario,
-    mundoActual: Mundo?
+    mundoActual: Mundo?,
+    onLogout: () -> Unit
 ) {
     val innerNavController = rememberNavController()
     var rutaActual by remember { mutableStateOf("home") }
@@ -167,6 +187,13 @@ fun MainNavigationLayout(
                         Text(
                             text = mundoActual?.ip ?: "Sin mundo",
                             style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+
+                    IconButton(onClick = onLogout) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                            contentDescription = "Cerrar sesión"
                         )
                     }
                 }
