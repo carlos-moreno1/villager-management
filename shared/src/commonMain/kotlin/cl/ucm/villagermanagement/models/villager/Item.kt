@@ -1,5 +1,6 @@
 package cl.ucm.villagermanagement.models.villager
 
+/** Catálogo de objetos que pueden participar en intercambios de aldeanos. */
 enum class ItemCategory {
     FARMING_AND_FOOD,       // Farmer, Butcher
     MINERALS_AND_CURRENCY,  // Armorer, Toolsmith, Weaponsmith, Cleric, etc.
@@ -162,12 +163,36 @@ enum class Item(
         /**
          * Busca un ítem involucrado en tradeos según su nombre de enum, displayName o ID de Minecraft.
          */
+        private val aliasPorNombre: Map<String, Item> = mapOf(
+            "esmeralda" to EMERALD,
+            "esmeraldas" to EMERALD,
+            "pan" to BREAD,
+            "trigo" to WHEAT,
+            "zanahoria" to CARROT,
+            "patata" to POTATO,
+            "papa" to POTATO,
+            "carbon" to COAL,
+            "carbón" to COAL,
+            "hierro" to IRON_INGOT,
+            "lingote de hierro" to IRON_INGOT,
+            "oro" to GOLD_INGOT,
+            "lingote de oro" to GOLD_INGOT,
+            "diamante" to DIAMOND,
+            "palo" to STICK,
+            "palos" to STICK,
+            "papel" to PAPER,
+            "libro" to BOOK,
+            "libros" to BOOK
+        )
+
         fun buscarPorNombre(query: String): Item? {
             val q = query.trim().lowercase()
+            val normalizado = q.removePrefix("minecraft:")
             return cachePorNombre[q]
                 ?: cachePorDisplay[q]
                 ?: cachePorMcId[q]
-                ?: cachePorMcId["minecraft:$q"]
+                ?: cachePorMcId["minecraft:$normalizado"]
+                ?: aliasPorNombre[q]
         }
     }
 }

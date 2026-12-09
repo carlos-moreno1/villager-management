@@ -1,26 +1,29 @@
 package cl.ucm.villagermanagement.models.villager
 
 /**
- * Representa un intercambio de un [Aldeano].
- *
- * @property itemRequerido Objeto de tipo [Item] que se cobra.
- * @property cantidadRequerida Cantidad del objeto cobrado.
- * @property itemOfrecido Objeto de tipo [Item] que vende el aldeano.
- * @property cantidadOfrecida Cantidad del objeto en venta.
- * @throws IllegalArgumentException Si alguna de las cantidades ingresadas es menor o igual a 0.
+ * Representa un intercambio de un [Aldeano]. Los nombres se guardan como texto
+ * libre para permitir objetos, encantamientos y variantes personalizadas.
  */
 data class Trade(
-    val itemRequerido: Item,
+    val itemRequerido: String,
     val cantidadRequerida: Int,
-    val itemOfrecido: Item,
+    val itemOfrecido: String,
     val cantidadOfrecida: Int,
 ) {
+    /** Compatibilidad con código que todavía utiliza el catálogo Item. */
+    constructor(itemRequerido: Item, cantidadRequerida: Int, itemOfrecido: Item, cantidadOfrecida: Int) :
+        this(itemRequerido.name, cantidadRequerida, itemOfrecido.name, cantidadOfrecida)
+
+    constructor(itemRequerido: Item, itemOfrecido: Item) :
+        this(itemRequerido.name, 1, itemOfrecido.name, 1)
+
     init {
-        require(cantidadRequerida > 0) { "Amount must be greater than 0" }
-        require(cantidadOfrecida > 0) { "Amount must be greater than 0" }
+        require(itemRequerido.isNotBlank()) { "El objeto requerido no puede estar vacío." }
+        require(itemOfrecido.isNotBlank()) { "El objeto ofrecido no puede estar vacío." }
+        require(cantidadRequerida > 0) { "La cantidad requerida debe ser mayor que cero." }
+        require(cantidadOfrecida > 0) { "La cantidad ofrecida debe ser mayor que cero." }
     }
 
-    override fun toString(): String {
-        return "${cantidadRequerida}x $itemRequerido ➔ ${cantidadOfrecida}x $itemOfrecido"
-    }
+    override fun toString(): String =
+        "${cantidadRequerida}x $itemRequerido ➔ ${cantidadOfrecida}x $itemOfrecido"
 }

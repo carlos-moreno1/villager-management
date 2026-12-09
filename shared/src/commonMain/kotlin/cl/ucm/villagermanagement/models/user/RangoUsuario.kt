@@ -1,5 +1,6 @@
 package cl.ucm.villagermanagement.models.user
 
+/** Rangos de permisos que un usuario puede tener dentro de un servidor. */
 enum class RangoUsuario(val nombreVisible: String) {
     BANEADO("Baneado"),
     NOOB("Noob"),
