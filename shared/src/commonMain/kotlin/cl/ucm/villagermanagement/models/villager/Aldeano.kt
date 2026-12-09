@@ -10,9 +10,11 @@ class Aldeano() {
         cambiarProfesion(profesion)
         cambiarPosicion(posicion)
     }
+
     private val tradeos: MutableList<Trade> = mutableListOf()
 
     val id: Int = ++contadorId
+
     companion object {
         private var contadorId = 0
     }
@@ -49,7 +51,7 @@ class Aldeano() {
         this.profesion = newProfession
     }
 
-    // --- GESTIÓN DE TRADEOS ---
+    // Gestión de tradeos
 
     fun agregarTradeo(trade: Trade): Boolean {
         if (this.profesion == TipoProfesion.NONE || this.profesion == TipoProfesion.NITWIT) {
@@ -59,21 +61,11 @@ class Aldeano() {
         return tradeos.add(trade)
     }
 
-    //==========================================================================
-    // Ver cuál de los 2 dejar en base a como se implementa lógica en interfaz
-    fun eliminarTradeo(trade: Trade): Boolean {
-        if (this.profesion == TipoProfesion.NONE || this.profesion == TipoProfesion.NITWIT) {
-            return false
-        }
-        return tradeos.remove(trade)
-    }
     fun eliminarTradeoPorIndice(index: Int): Boolean {
         if (index !in tradeos.indices) return false
         tradeos.removeAt(index)
         return true
     }
-    //==========================================================================
-
 
     fun tieneTradeo(trade: Trade): Boolean {
         return tradeos.contains(trade)

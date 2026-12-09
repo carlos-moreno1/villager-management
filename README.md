@@ -4,22 +4,22 @@ Aplicación de escritorio desarrollada con Kotlin Multiplatform (KMP) y Compose 
 
 ## Evolución del proyecto
 
-La aplicación toma como punto de partida el sistema de consola de la Unidad 2. Conserva sus conceptos de usuarios y rangos globales (`Noob`, `Pro`, `Admin` y `Baneado`), a los que se agrega el rango local `Owner` para el propietario de cada mundo, además de aldeanos empleados/sin profesión/Nitwit y tradeos. El dominio se amplía para permitir gestionar varios mundos independientes.
+La aplicación toma como punto de partida el sistema de consola de la Unidad 2. Conserva sus conceptos de usuarios y rangos (`Noob`, `Pro`, `Admin` y `Baneado`), a los que se agregan el rango local `Owner` para el propietario de cada mundo y el rango global `Dev` para supervisión del sistema, además de aldeanos empleados/sin profesión/Nitwit y tradeos. El dominio se amplía para permitir gestionar varios mundos independientes.
 
 Al primer inicio, si todavía no existe el archivo de persistencia, se importan los archivos `usuarios-legado.txt` y `aldeanos-legado.txt` de la versión anterior. Los registros se agrupan en un mundo inicial llamado **Mundo importado**. Esta migración se ejecuta una sola vez.
 
 ## Funcionalidades
 
 - Registro e inicio de sesión. Las contraseñas nuevas y las importadas se almacenan mediante hash PBKDF2 con sal aleatoria.
-- Roles globales: `NOOB`, `PRO`, `ADMIN`; las cuentas baneadas no pueden iniciar sesión.
+- Roles locales por mundo: `NOOB`, `PRO`, `ADMIN`, `OWNER` y `BANEADO`; además del rol global `DEV` para administración general del sistema. Las cuentas baneadas globalmente no pueden iniciar sesión.
 - Gestión de mundos `Singleplayer` y `Multiplayer`: crear, editar y eliminar.
   - Singleplayer exige nombre y utiliza `localhost` si no se indica IP.
   - Multiplayer permite nombre opcional y exige IP.
-  - Cada mundo tiene un propietario. Los mundos `Multiplayer` además admiten miembros con un rango local propio.
+  - Cada mundo tiene un propietario (`OWNER`). Los mundos `Multiplayer` además admiten miembros con un rango local propio.
 - Gestión de aldeanos dentro del mundo seleccionado: crear, listar, buscar, editar y eliminar.
 - Profesiones del catálogo `TipoProfesion`. `NONE` representa un aldeano sin profesión y `NITWIT` representa un aldeano que no puede comerciar.
 - Gestión de tradeos de aldeanos con profesión: agregar, consultar, editar y eliminar intercambios. Los nombres de los objetos son texto libre.
-- Administración de usuarios para `ADMIN`: cambiar rangos, banear y desbanear.
+- Inspección global de usuarios, mundos asociados y baneos/desbaneos globales para `DEV` desde `Settings`.
 - Gestión de miembros en mundos `Multiplayer`: agregar, cambiar rango, banear, desbanear y eliminar.
 - Confirmación antes de eliminar mundos, aldeanos, tradeos y miembros. Los tradeos se eliminan junto con su aldeano y todos los datos dependientes desaparecen al eliminar un mundo.
 - Alternancia entre tema claro y oscuro, con la preferencia guardada localmente.
@@ -30,12 +30,13 @@ Al primer inicio, si todavía no existe el archivo de persistencia, se importan 
 | Rol | Acceso |
 |---|---|
 | `NOOB` | Consultar los mundos a los que pertenece, sus aldeanos y tradeos. |
-| `PRO` | Consultar y gestionar aldeanos y tradeos de los mundos donde tiene rango `PRO` o es propietario. |
-| `ADMIN` | Acceso global, administración de mundos y usuarios. |
-| `BANEADO` | No puede iniciar sesión. |
-| `OWNER` | Propietario de un mundo; administra sus miembros y su contenido. |
+| `PRO` | Consultar y gestionar aldeanos y tradeos de los mundos donde tiene rango `PRO`. |
+| `ADMIN` | Consultar y gestionar aldeanos, tradeos y miembros en los mundos donde tiene rango `ADMIN`. |
+| `OWNER` | Propietario de un mundo; administra su configuración, sus miembros y su contenido. |
+| `BANEADO` | Sin acceso al mundo (si es local) o sin posibilidad de iniciar sesión (si es global). |
+| `DEV` | Acceso global a todos los mundos y administración de cuentas desde `Settings`. |
 
-La cuenta `Notch` (`maincra`) se conserva durante la migración porque el constructor original de `Servidor` la creaba como administrador. Si se inicia una instalación sin datos heredados ni administradores, la primera cuenta registrada recibe `ADMIN`.
+La cuenta `Notch` (`maincra`) se conserva durante la migración con rango global `DEV` para mantener el acceso administrativo heredado del servidor original.
 
 ## Modelo de dominio
 
@@ -45,11 +46,10 @@ La cuenta `Notch` (`maincra`) se conserva durante la migración porque el constr
 - **Usuario**: cuenta global autenticable.
 - **Aldeano**: entidad con nombre, profesión, coordenadas y tradeos.
 - **Trade**: intercambio con nombres de objetos como texto libre y cantidades positivas.
-- **Item** e **ItemCategory**: catálogo legado que se conserva por compatibilidad; la interfaz no limita los nombres de los tradeos a este catálogo.
 
 ## Patrones de diseño
 
-1. **Creacional — Factory (`MundoFactory`)**: instancia y valida el subtipo `Singleplayer` o `Multiplayer` según la modalidad. `GestorDatos` utiliza la instancia resultante para construir el registro persistido, de modo que las reglas de creación no se duplican.
+1. **Creacional — Factory (`MundoFactory`)**: instancia y valida el subtipo `Singleplayer` o `Multiplayer` según la modalidad elegida, asignando `localhost` por defecto en partidas `Singleplayer` cuando no se indica una IP. `GestorDatos` utiliza la instancia resultante para construir el registro persistido, de modo que las reglas de creación no se duplican.
 2. **Estructural — Facade (`ArchivoFacade`)**: oculta los detalles del sistema de archivos y presenta operaciones de lectura/escritura TSV a la capa de datos. La escritura usa un archivo temporal y un reemplazo atómico, con respaldo a un reemplazo simple si el sistema de archivos no admite la operación atómica.
 3. **Comportamiento — Observer (`CambioListener`)**: `GestorDatos` notifica a la interfaz cuando una operación cambia los datos. `App` se suscribe con `DisposableEffect` y libera el observador al desmontarse.
 
@@ -173,7 +173,6 @@ classDiagram
       +cambiarPosicion(newPosition) Boolean
       +cambiarProfesion(newProfession) Unit
       +agregarTradeo(trade) Boolean
-      +eliminarTradeo(trade) Boolean
       +eliminarTradeoPorIndice(index) Boolean
       +tieneTradeo(trade) Boolean
       +obtenerTradeos() List~Trade~
@@ -184,7 +183,6 @@ classDiagram
       +String itemOfrecido
       +Int cantidadOfrecida
       +Trade(itemRequerido, cantidadRequerida, itemOfrecido, cantidadOfrecida)
-      +Trade(itemRequerido, itemOfrecido)
     }
 
     class RangoUsuario {
@@ -194,7 +192,9 @@ classDiagram
       PRO
       ADMIN
       OWNER
+      DEV
       +String nombreVisible
+      +Boolean esRangoLocal
       +buscarPorNombre(texto) RangoUsuario
       +esValido(texto) Boolean
     }
@@ -217,7 +217,6 @@ classDiagram
       WEAPONSMITH
       +String nombreVisible
       +buscarPorNombre(texto) TipoProfesion
-      +esValido(texto) Boolean
     }
     class RegistroBaneo {
       +String usuarioBaneado
@@ -225,24 +224,6 @@ classDiagram
       +String motivo
       +RegistroBaneo(usuarioBaneado, responsable, motivo)
       +RegistroBaneo(usuarioBaneado, responsable)
-    }
-    class ItemCategory {
-      <<enumeration>>
-      FARMING_AND_FOOD
-      MINERALS_AND_CURRENCY
-      LUMBER_AND_WOOD
-      BOOKS_AND_PAPER
-      WEAPONS_AND_TOOLS
-      ARMOR_AND_APPAREL
-      BLOCKS_AND_DECORATION
-      FISH_AND_OCEAN
-      MISCELLANEOUS_TRADES
-    }
-    class Item {
-      <<enumeration>>
-      +String minecraftId
-      +String displayName
-      +ItemCategory category
     }
 
     class UsuarioRegistro {
@@ -279,6 +260,13 @@ classDiagram
       +String itemVenta
       +Int cantidadVenta
     }
+    class MembresiaMundo {
+      <<DTO>>
+      +Int mundoId
+      +String nombreMundo
+      +String tipo
+      +String rango
+    }
 
     class GestorDatos {
       -MutableList~UsuarioRegistro~ usuarios
@@ -292,9 +280,9 @@ classDiagram
       +dejarDeObservar(listener) Unit
       +listar() List~MundoRegistro~
       +listarUsuarios() List~UsuarioRegistro~
+      +obtenerMundosDeUsuario(nickname) List~MembresiaMundo~
       +registrar(nickname, password) UsuarioRegistro
       +login(nickname, password) UsuarioRegistro
-      +cambiarRango(nickname, rango) Unit
       +banear(nickname) Unit
       +desbanear(nickname) Unit
       +crearMundo(nombre, ip, tipo, propietario) MundoRegistro
@@ -346,19 +334,17 @@ classDiagram
     Multiplayer o-- "0..*" Usuario : miembros
     Multiplayer o-- "0..*" RangoUsuario : rangos
     Multiplayer o-- "0..*" RegistroBaneo : historial
-    Trade ..> Item : constructor legado
-    Item --> ItemCategory : clasifica
 
     GestorDatos --> ArchivoFacade : persiste
     GestorDatos --> MundoFactory : crea y valida
     GestorDatos --> CambioListener : notifica
     GestorDatos o-- "0..*" MundoRegistro : administra
     GestorDatos o-- "0..*" UsuarioRegistro : administra
+    GestorDatos ..> MembresiaMundo : consulta
     MundoRegistro o-- "0..*" AldeanoRegistro : contiene
     MundoRegistro ..> UsuarioRegistro : propietario y miembros
     AldeanoRegistro o-- "0..*" TradeRegistro : contiene
 ```
-
 
 ## Ejecución
 
@@ -382,12 +368,12 @@ La terminal solo inicia la aplicación. La interacción de gestión se realiza e
 
 | Usuario | Contraseña | Acceso inicial |
 |---|---|---|
-| `Notch` | `maincra` | `ADMIN`, administrador inicial heredado |
-| `Vegetta777` | `guapisimo` | `PRO`, propietario del mundo importado |
+| `Notch` | `maincra` | `DEV` global (`ADMIN` en el mundo importado) |
+| `Vegetta777` | `guapisimo` | `OWNER` del mundo importado |
 | `JohnFortnite` | `epic` | `NOOB`, miembro del mundo importado |
-| `Corxea` | `junglaLOL` | Baneado, inicio de sesión bloqueado |
+| `Corxea` | `junglaLOL` | Baneado globalmente, inicio de sesión bloqueado |
 
-La cuenta administrativa heredada `Notch` se mantiene para conservar el comportamiento del servidor original. Cambia sus credenciales después de la primera ejecución si se utiliza fuera de una demostración local.
+La cuenta `Notch` se mantiene para conservar el comportamiento administrativo del servidor original. Cambia sus credenciales después de la primera ejecución si se utiliza fuera de una demostración local.
 
 ## Manejo de errores
 

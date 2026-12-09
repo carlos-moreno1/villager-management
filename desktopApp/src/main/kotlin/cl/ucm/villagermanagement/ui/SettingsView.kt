@@ -6,13 +6,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,7 +29,7 @@ import cl.ucm.villagermanagement.data.UsuarioRegistro
 
 /**
  * Vista de configuración de la cuenta. Expone la ruta de persistencia y, para
- * administradores, la gestión global de rangos y baneos de usuarios.
+ * cuentas con rango global `DEV`, la inspección de mundos/rangos por usuario y baneos globales.
  */
 @Composable
 internal fun SettingsView(
@@ -39,8 +40,7 @@ internal fun SettingsView(
     onError: (String) -> Unit
 ) {
     val usuarios = remember(version) { gestor.listarUsuarios() }
-    var nickname by remember { mutableStateOf("") }
-    var rango by remember { mutableStateOf("PRO") }
+    var usuarioInspeccionado by remember { mutableStateOf<UsuarioRegistro?>(null) }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
@@ -54,62 +54,112 @@ internal fun SettingsView(
             Text("Settings", style = MaterialTheme.typography.headlineSmall)
             TextButton(shape = MaterialTheme.shapes.small, onClick = onBack) { Text("Volver") }
         }
-        Text("Cuenta: ${cuenta.nickname}")
+        Text("Cuenta: ${cuenta.nickname}${if (cuenta.rango == "DEV") " · Dev" else ""}")
         Text("Persistencia local: ~/.villager-management/datos.tsv")
-        if (cuenta.rango == "ADMIN") {
+
+        if (cuenta.rango == "DEV") {
             HorizontalDivider()
-            Text("Administración de usuarios", style = MaterialTheme.typography.titleLarge)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    nickname,
-                    { nickname = it },
-                    label = { Text("Usuario") },
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    rango,
-                    { rango = it },
-                    label = { Text("NOOB / PRO / ADMIN") },
-                    modifier = Modifier.width(160.dp)
-                )
-                Button(
-                    onClick = {
-                        try {
-                            gestor.cambiarRango(nickname, rango.uppercase())
-                            nickname = ""
-                            onError("")
-                        } catch (e: Exception) {
-                            onError(e.message ?: "Error")
-                        }
-                    },
-                    shape = MaterialTheme.shapes.small
-                ) { Text("Cambiar rango") }
-            }
+            Text("Usuarios registrados en el sistema", style = MaterialTheme.typography.titleLarge)
             usuarios.forEach { usuario ->
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                val membresias = remember(version, usuario.nickname) {
+                    gestor.obtenerMundosDeUsuario(usuario.nickname)
+                }
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                 ) {
-                    Text("${usuario.nickname} · ${usuario.rango}${if (usuario.baneado) " · BANEADO" else ""}")
-                    TextButton(
-                        shape = MaterialTheme.shapes.small,
-                        onClick = {
-                            try {
-                                if (usuario.baneado) gestor.desbanear(usuario.nickname) else gestor.banear(usuario.nickname)
-                                onError("")
-                            } catch (e: Exception) {
-                                onError(e.message ?: "Error")
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            val etiquetaEstado = buildString {
+                                append(usuario.nickname)
+                                if (usuario.rango == "DEV") append(" · Dev")
+                                if (usuario.baneado) append(" · BANEADO")
+                            }
+                            Text(etiquetaEstado, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "${membresias.size} mundo(s) asociado(s)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                shape = MaterialTheme.shapes.small,
+                                onClick = { usuarioInspeccionado = usuario }
+                            ) {
+                                Text("Ver mundos")
+                            }
+                            if (usuario.rango != "DEV") {
+                                TextButton(
+                                    shape = MaterialTheme.shapes.small,
+                                    onClick = {
+                                        try {
+                                            if (usuario.baneado) gestor.desbanear(usuario.nickname)
+                                            else gestor.banear(usuario.nickname)
+                                            onError("")
+                                        } catch (e: Exception) {
+                                            onError(e.message ?: "Error")
+                                        }
+                                    }
+                                ) {
+                                    Text(if (usuario.baneado) "Desbanear" else "Banear")
+                                }
                             }
                         }
-                    ) { Text(if (usuario.baneado) "Desbanear" else "Banear") }
+                    }
                 }
             }
-        } else {
-            Text("La administración de usuarios está disponible para cuentas ADMIN.")
         }
+    }
+
+    usuarioInspeccionado?.let { seleccionado ->
+        val mundosUsuario = remember(version, seleccionado.nickname) {
+            gestor.obtenerMundosDeUsuario(seleccionado.nickname)
+        }
+        AlertDialog(
+            onDismissRequest = { usuarioInspeccionado = null },
+            title = { Text("Mundos de ${seleccionado.nickname}") },
+            text = {
+                if (mundosUsuario.isEmpty()) {
+                    Text("Este usuario aún no pertenece ni es propietario de ningún mundo.")
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Mundo", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                            Text("Tipo", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(0.7f))
+                            Text("Rango", style = MaterialTheme.typography.labelLarge)
+                        }
+                        HorizontalDivider()
+                        mundosUsuario.forEach { m ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(m.nombreMundo, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                Text(m.tipo, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(0.7f))
+                                Text(m.rango, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    shape = MaterialTheme.shapes.small,
+                    onClick = { usuarioInspeccionado = null }
+                ) { Text("Cerrar") }
+            }
+        )
     }
 }

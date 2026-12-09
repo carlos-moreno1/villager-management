@@ -193,7 +193,8 @@ abstract class Mundo(nombre: String?, ip: String) {
 /**
  * Representa un mundo local de un solo jugador.
  *
- * Vinculado a un único [Usuario] como propietario del mundo.
+ * Vinculado a un único [Usuario] como propietario del mundo. Las cuentas globales
+ * con rango [RangoUsuario.DEV] conservan acceso efectivo sin figurar como propietarios locales.
  *
  * @property owner Único usuario propietario y jugador del mundo.
  * @param ip Dirección local del mundo (por defecto `"localhost"`).
@@ -207,28 +208,28 @@ class Singleplayer(
     constructor(nombre: String, owner: Usuario) : this(owner, nombre, "localhost")
 
     /**
-     * Devuelve siempre `1`, ya que un mundo de un jugador solo admite a su propietario.
+     * Devuelve siempre `1`, ya que un mundo de un jugador solo registra a su propietario.
      *
      * @return `1`.
      */
     override fun cantidadUsuarios(): Int = 1
 
     /**
-     * Verifica si el [usuario] corresponde al propietario del mundo.
+     * Verifica si el [usuario] corresponde al propietario del mundo o posee acceso global [RangoUsuario.DEV].
      *
      * @param usuario Instancia de [Usuario] a comprobar.
-     * @return `true` si es el [owner]; `false` en caso contrario.
+     * @return `true` si es el [owner] o tiene rango [RangoUsuario.DEV]; `false` en caso contrario.
      */
-    override fun tieneUsuario(usuario: Usuario): Boolean = owner == usuario
+    override fun tieneUsuario(usuario: Usuario): Boolean = owner == usuario || usuario.esDev()
 
     /**
-     * Devuelve [RangoUsuario.OWNER] si el [usuario] es el propietario, o `null` en caso contrario.
+     * Devuelve [RangoUsuario.OWNER] si el [usuario] es el propietario o tiene rango [RangoUsuario.DEV], o `null` en caso contrario.
      *
      * @param usuario Instancia de [Usuario] a consultar.
      * @return [RangoUsuario.OWNER] o `null`.
      */
     override fun obtenerRangoUsuario(usuario: Usuario): RangoUsuario? {
-        return if (tieneUsuario(usuario)) RangoUsuario.OWNER else null
+        return if (owner == usuario || usuario.esDev()) RangoUsuario.OWNER else null
     }
 
     /**
@@ -289,18 +290,18 @@ class Multiplayer(
     override fun cantidadUsuarios(): Int = miembros.size
 
     /**
-     * Comprueba si un [Usuario] está registrado en este servidor.
+     * Comprueba si un [Usuario] está registrado en este servidor o posee acceso global [RangoUsuario.DEV].
      *
      * @param usuario Instancia de [Usuario] a verificar.
-     * @return `true` si el usuario es miembro del servidor; `false` en caso contrario.
+     * @return `true` si el usuario es miembro del servidor o es [RangoUsuario.DEV]; `false` en caso contrario.
      */
-    override fun tieneUsuario(usuario: Usuario): Boolean = miembros.containsKey(usuario)
+    override fun tieneUsuario(usuario: Usuario): Boolean = miembros.containsKey(usuario) || usuario.esDev()
 
     /**
-     * Obtiene el [RangoUsuario] asignado a un [Usuario] dentro de este servidor.
+     * Obtiene el [RangoUsuario] local asignado a un [Usuario] dentro de este servidor.
      *
      * @param usuario Instancia de [Usuario] a consultar.
-     * @return El [RangoUsuario] dentro del servidor, o `null` si no es miembro.
+     * @return El [RangoUsuario] dentro del servidor, o `null` si no pertenece a la lista local.
      */
     override fun obtenerRangoUsuario(usuario: Usuario): RangoUsuario? = miembros[usuario]
 
@@ -346,14 +347,14 @@ class Multiplayer(
     }
 
     /**
-     * Vincula un [Usuario] existente al servidor con un rango activo válido.
+     * Vincula un [Usuario] existente al servidor con un rango local válido.
      *
      * @param user Instancia de [Usuario] a agregar.
-     * @param rango Rango asignado en este servidor (por defecto [RangoUsuario.NOOB]). No permite [RangoUsuario.OWNER] ni [RangoUsuario.BANEADO].
+     * @param rango Rango asignado en este servidor (por defecto [RangoUsuario.NOOB]). No permite [RangoUsuario.OWNER], [RangoUsuario.BANEADO] ni [RangoUsuario.DEV].
      * @return `true` si el usuario fue vinculado; `false` si el rango es inválido o el usuario ya pertenece al servidor.
      */
     fun agregarUsuario(user: Usuario, rango: RangoUsuario = RangoUsuario.NOOB): Boolean {
-        if (rango == RangoUsuario.OWNER || rango == RangoUsuario.BANEADO) return false
+        if (!rango.esRangoLocal || rango == RangoUsuario.OWNER || rango == RangoUsuario.BANEADO) return false
         if (miembros.containsKey(user)) return false
 
         miembros[user] = rango
@@ -361,14 +362,14 @@ class Multiplayer(
     }
 
     /**
-     * Cambia el [RangoUsuario] de un miembro dentro de este servidor.
+     * Cambia el [RangoUsuario] local de un miembro dentro de este servidor.
      *
      * @param nickname Nombre del usuario a modificar.
-     * @param nuevoRango Nuevo rango a asignar (no permite [RangoUsuario.OWNER] ni [RangoUsuario.BANEADO]).
+     * @param nuevoRango Nuevo rango local a asignar (no permite [RangoUsuario.OWNER], [RangoUsuario.BANEADO] ni [RangoUsuario.DEV]).
      * @return `true` si el rango fue actualizado; `false` si el usuario no existe, es el propietario o el rango es restringido.
      */
     fun cambiarRangoUsuario(nickname: String, nuevoRango: RangoUsuario): Boolean {
-        if (nuevoRango == RangoUsuario.OWNER || nuevoRango == RangoUsuario.BANEADO) return false
+        if (!nuevoRango.esRangoLocal || nuevoRango == RangoUsuario.OWNER || nuevoRango == RangoUsuario.BANEADO) return false
         val nicknameLimpio = nickname.trim()
         val user = miembros.keys.find { it.nickname.equals(nicknameLimpio, ignoreCase = true) } ?: return false
         val rangoActual = miembros[user]

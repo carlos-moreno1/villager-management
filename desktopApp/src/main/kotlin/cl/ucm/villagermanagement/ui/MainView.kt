@@ -62,9 +62,10 @@ internal fun MainView(
     onToggleTema: () -> Unit,
     onLogout: () -> Unit
 ) {
+    val esDev = cuenta.rango == "DEV"
     val todosLosMundos = remember(version) { gestor.listar() }
     val mundos = todosLosMundos.filter { mundo ->
-        cuenta.rango == "ADMIN" || mundo.miembros.entries.any {
+        esDev || mundo.propietario.equals(cuenta.nickname, true) || mundo.miembros.entries.any {
             it.key.equals(cuenta.nickname, true) && it.value != "BANEADO"
         }
     }
@@ -82,11 +83,18 @@ internal fun MainView(
     var queryAldeano by remember { mutableStateOf("") }
     var queryTrade by remember { mutableStateOf("") }
     var confirmar by remember { mutableStateOf<(() -> Unit)?>(null) }
+
     val mundo = mundos.firstOrNull { it.id == mundoId }
-    val esAdmin = cuenta.rango == "ADMIN"
+    // En cada mundo se mantiene su rango local; en la barra superior de Notch siempre se muestra "Dev".
     val rangoEnMundo = mundo?.miembros?.entries?.firstOrNull { it.key.equals(cuenta.nickname, true) }?.value
-    val puedeAdministrar = esAdmin || rangoEnMundo == "OWNER" || rangoEnMundo == "PRO" || rangoEnMundo == "ADMIN"
-    val puedeAdministrarMundo = esAdmin || rangoEnMundo == "OWNER" || rangoEnMundo == "ADMIN"
+    val etiquetaRangoUsuario = rangoEnMundo ?: "Sin rango"
+    val etiquetaBarraSuperior = if (esDev && cuenta.nickname.equals("Notch", ignoreCase = true)) {
+        "Dev"
+    } else {
+        etiquetaRangoUsuario
+    }
+    val puedeAdministrar = esDev || rangoEnMundo == "OWNER" || rangoEnMundo == "PRO" || rangoEnMundo == "ADMIN"
+    val puedeAdministrarMundo = esDev || rangoEnMundo == "OWNER" || rangoEnMundo == "ADMIN"
 
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Row(
@@ -109,7 +117,7 @@ internal fun MainView(
                     TextButton(shape = MaterialTheme.shapes.small, onClick = { menuUsuario = true }) {
                         Icon(Icons.Default.Person, contentDescription = "Cuenta")
                         Spacer(Modifier.width(8.dp))
-                        Text("${cuenta.nickname} · ${rangoEnMundo ?: "Sin rango"}")
+                        Text("${cuenta.nickname} · $etiquetaBarraSuperior")
                     }
                     DropdownMenu(expanded = menuUsuario, onDismissRequest = { menuUsuario = false }) {
                         DropdownMenuItem(text = { Text("Settings") }, onClick = { ajustes = true; menuUsuario = false })
@@ -161,7 +169,7 @@ internal fun MainView(
                                         "${item.aldeanos.size} aldeanos · ${item.miembros.size} usuarios",
                                         style = MaterialTheme.typography.bodySmall
                                     )
-                                    if (esAdmin || item.propietario.equals(cuenta.nickname, true)) Row {
+                                    if (esDev || item.propietario.equals(cuenta.nickname, true)) Row {
                                         TextButton(
                                             shape = MaterialTheme.shapes.small,
                                             onClick = { mundoEdit = item; mundoDialog = true }
@@ -201,8 +209,13 @@ internal fun MainView(
                             Text("Selecciona un mundo para administrar su contenido.")
                         }
                     } else {
+                        val detalleRolMundo = if (mundo.tipo == "Singleplayer") {
+                            "Creado por: ${mundo.propietario}"
+                        } else {
+                            "Tu rango: $etiquetaRangoUsuario"
+                        }
                         Text(
-                            "${mundo.nombre ?: mundo.ip} · ${mundo.tipo} · Tu rango: ${rangoEnMundo ?: "Sin rango"}",
+                            "${mundo.nombre ?: mundo.ip} · ${mundo.tipo} · $detalleRolMundo",
                             style = MaterialTheme.typography.titleMedium
                         )
                         if (mundo.tipo == "Multiplayer" && puedeAdministrarMundo) {
@@ -345,9 +358,9 @@ internal fun MainView(
                             items(
                                 mundo.aldeanos.filter { a ->
                                     a.nombre.contains(queryAldeano, true) || a.profesion.contains(queryAldeano, true) ||
-                                        (queryTrade.isNotBlank() && a.trades.any {
-                                            it.itemPago.contains(queryTrade, true) || it.itemVenta.contains(queryTrade, true)
-                                        })
+                                            (queryTrade.isNotBlank() && a.trades.any {
+                                                it.itemPago.contains(queryTrade, true) || it.itemVenta.contains(queryTrade, true)
+                                            })
                                 },
                                 key = { it.id }
                             ) { a ->
