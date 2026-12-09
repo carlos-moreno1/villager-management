@@ -10,6 +10,8 @@ package cl.ucm.villagermanagement.models.user
  * @throws IllegalArgumentException Si [nickname] o [password] están en blanco.
  */
 class Usuario(val nickname: String, private val password: String) {
+    /** Constructor secundario para cuentas creadas sin contraseña inicial explícita. */
+    constructor(nickname: String) : this(nickname, "cambiar-password")
     init {
         require(nickname.isNotBlank()) { "Nickname should not be empty" }
         require(password.isNotBlank()) { "Password should not be empty" }

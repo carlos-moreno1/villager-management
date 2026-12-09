@@ -16,9 +16,27 @@ import cl.ucm.villagermanagement.models.villager.Trade
  * @property ip Dirección IP del mundo.
  * @throws IllegalArgumentException Si [ip] está en blanco.
  */
-abstract class Mundo(val ip: String) {
-    init {
-        require(ip.isNotBlank()) { "IP can not be blank" }
+abstract class Mundo(nombre: String?, ip: String) {
+    var nombre: String? = nombre?.trim()?.ifBlank { null }
+        private set
+    var ip: String = ip.trim()
+        private set
+
+    constructor(ip: String) : this(null, ip)
+
+    init { require(ip.isNotBlank()) { "IP can not be blank" } }
+
+    /** Actualiza el nombre visible del mundo. */
+    fun cambiarNombre(nuevoNombre: String?): Boolean {
+        nombre = nuevoNombre?.trim()?.ifBlank { null }
+        return true
+    }
+
+    /** Actualiza la dirección del mundo si no está vacía. */
+    fun cambiarIp(nuevaIp: String): Boolean {
+        if (nuevaIp.isBlank()) return false
+        ip = nuevaIp.trim()
+        return true
     }
 
     /** Lista interna de aldeanos pertenecientes al mundo. */
@@ -183,8 +201,10 @@ abstract class Mundo(val ip: String) {
  */
 class Singleplayer(
     val owner: Usuario,
+    nombre: String,
     ip: String = "localhost"
-) : Mundo(ip) {
+) : Mundo(nombre, ip) {
+    constructor(nombre: String, owner: Usuario) : this(owner, nombre, "localhost")
 
     /**
      * Devuelve siempre `1`, ya que un mundo de un jugador solo admite a su propietario.
@@ -236,8 +256,10 @@ class Singleplayer(
  */
 class Multiplayer(
     ip: String,
-    owner: Usuario
-) : Mundo(ip) {
+    owner: Usuario,
+    nombre: String? = null
+) : Mundo(nombre, ip) {
+    constructor(nombreVisible: String?, direccion: String, propietario: Usuario) : this(direccion, propietario, nombreVisible)
 
     private val miembros: MutableMap<Usuario, RangoUsuario> = mutableMapOf()
     private val historialBaneos: MutableList<RegistroBaneo> = mutableListOf()

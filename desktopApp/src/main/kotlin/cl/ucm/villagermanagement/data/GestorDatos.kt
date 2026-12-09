@@ -1,0 +1,407 @@
+package cl.ucm.villagermanagement.data
+
+import cl.ucm.villagermanagement.models.MundoFactory
+import cl.ucm.villagermanagement.models.user.Usuario
+import cl.ucm.villagermanagement.models.villager.Aldeano
+import cl.ucm.villagermanagement.models.villager.Trade
+import cl.ucm.villagermanagement.models.villager.TipoProfesion
+import java.security.SecureRandom
+import java.util.Base64
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+
+/** Cuenta persistida con un rango global para la administración de la aplicación. */
+data class UsuarioRegistro(val nickname: String, val passwordHash: String, val rango: String, val baneado: Boolean = false)
+/** Intercambio persistido de un aldeano. */
+data class TradeRegistro(val itemPago: String, val cantidadPago: Int, val itemVenta: String, val cantidadVenta: Int)
+/** Aldeano persistido dentro de un mundo. */
+data class AldeanoRegistro(
+    val id: Int, val nombre: String, val profesion: String, val x: Int, val y: Int, val z: Int,
+    val trades: List<TradeRegistro> = emptyList()
+)
+/** Mundo y todos los datos que dependen de él. */
+data class MundoRegistro(
+    val id: Int, val nombre: String?, val ip: String, val tipo: String, val propietario: String,
+    val aldeanos: List<AldeanoRegistro>, val miembros: Map<String, String> = emptyMap()
+)
+
+/** Listener del patrón Observer para notificar cambios a la interfaz. */
+fun interface CambioListener { fun alCambiar() }
+
+/**
+ * Repositorio central de la aplicación. Conserva las reglas del dominio y sincroniza
+ * cada modificación con el archivo local mediante [ArchivoFacade].
+ */
+class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
+    private val usuarios = mutableListOf<UsuarioRegistro>()
+    private val mundos = mutableListOf<MundoRegistro>()
+    private val listeners = mutableListOf<CambioListener>()
+    private var siguienteMundoId = 1
+    private var siguienteAldeanoId = 1
+    var errorCarga: String? = null
+        private set
+
+    init { cargar() }
+
+    /** Registra un observador que recibirá avisos después de persistir cambios. */
+    fun observar(listener: CambioListener) { if (!listeners.contains(listener)) listeners.add(listener) }
+    /** Elimina un observador previamente registrado. */
+    fun dejarDeObservar(listener: CambioListener) { listeners.remove(listener) }
+    /** Devuelve una copia de la colección de mundos. */
+    fun listar(): List<MundoRegistro> = mundos.toList()
+    /** Devuelve una copia de las cuentas registradas. */
+    fun listarUsuarios(): List<UsuarioRegistro> = usuarios.toList()
+
+    /** Registra una cuenta y asigna ADMIN si todavía no existe un administrador. */
+    fun registrar(nickname: String, password: String): UsuarioRegistro {
+        require(nickname.isNotBlank()) { "El usuario no puede estar vacío." }
+        require(password.length >= 4) { "La contraseña debe tener al menos 4 caracteres." }
+        require(usuarios.none { it.nickname.equals(nickname.trim(), true) }) { "Ese usuario ya existe." }
+        val cuenta = UsuarioRegistro(nickname.trim(), hashPassword(password), if (usuarios.none { it.rango == "ADMIN" }) "ADMIN" else "NOOB")
+        usuarios.add(cuenta)
+        guardarYNotificar()
+        return cuenta
+    }
+
+    /** Valida las credenciales y bloquea las cuentas baneadas. El nickname distingue mayúsculas. */
+    fun login(nickname: String, password: String): UsuarioRegistro? = usuarios.firstOrNull {
+        it.nickname == nickname.trim() && verificarPassword(password, it.passwordHash) && !it.baneado
+    }
+
+    /** Actualiza el rango global de una cuenta. */
+    fun cambiarRango(nickname: String, rango: String) {
+        require(rango in setOf("NOOB", "PRO", "ADMIN")) { "Rango no válido." }
+        val i = usuarios.indexOfFirst { it.nickname.equals(nickname, true) }
+        require(i >= 0) { "No existe ese usuario." }
+        usuarios[i] = usuarios[i].copy(rango = rango, baneado = false)
+        guardarYNotificar()
+    }
+
+    /** Bloquea el inicio de sesión de una cuenta. */
+    fun banear(nickname: String) {
+        val i = usuarios.indexOfFirst { it.nickname.equals(nickname, true) }
+        require(i >= 0) { "No existe ese usuario." }
+        require(usuarios[i].rango != "ADMIN") { "No se puede banear a un administrador." }
+        usuarios[i] = usuarios[i].copy(baneado = true)
+        guardarYNotificar()
+    }
+
+    /** Restablece el acceso de una cuenta previamente baneada. */
+    fun desbanear(nickname: String) {
+        val i = usuarios.indexOfFirst { it.nickname.equals(nickname, true) }
+        require(i >= 0) { "No existe ese usuario." }
+        usuarios[i] = usuarios[i].copy(baneado = false)
+        guardarYNotificar()
+    }
+
+    /** Crea un mundo, valida su modalidad y asigna el rango OWNER al creador. */
+    fun crearMundo(nombre: String?, ip: String, tipo: String, propietario: String): MundoRegistro {
+        val user = usuarios.firstOrNull { it.nickname.equals(propietario, true) } ?: error("Usuario no encontrado.")
+        require(tipo == "Singleplayer" || tipo == "Multiplayer") { "Modalidad no válida." }
+        val ipFinal = if (tipo == "Singleplayer" && ip.isBlank()) "localhost" else ip.trim()
+        require(ipFinal.isNotBlank()) { "La IP es obligatoria para Multiplayer." }
+        if (tipo == "Singleplayer") require(!nombre.isNullOrBlank()) { "El nombre es obligatorio para Singleplayer." }
+        val mundoDominio = MundoFactory.crear(tipo, nombre, ipFinal, Usuario(user.nickname, user.passwordHash))
+        val mundo = MundoRegistro(siguienteMundoId++, mundoDominio.nombre, mundoDominio.ip, tipo, user.nickname, emptyList(), mapOf(user.nickname to "OWNER"))
+        mundos.add(mundo)
+        guardarYNotificar()
+        return mundo
+    }
+
+    /** Actualiza nombre, IP y modalidad de un mundo existente. */
+    fun actualizarMundo(id: Int, nombre: String?, ip: String, tipo: String) {
+        val i = mundos.indexOfFirst { it.id == id }; require(i >= 0) { "No se encontró el mundo." }
+        require(tipo == "Singleplayer" || tipo == "Multiplayer") { "Modalidad no válida." }
+        val ipFinal = if (tipo == "Singleplayer" && ip.isBlank()) "localhost" else ip.trim()
+        require(ipFinal.isNotBlank()) { "La IP es obligatoria para Multiplayer." }
+        if (tipo == "Singleplayer") require(!nombre.isNullOrBlank()) { "El nombre es obligatorio para Singleplayer." }
+        val anterior = mundos[i]
+        val cuentaPropietaria = usuarios.firstOrNull { it.nickname.equals(anterior.propietario, true) }
+            ?: error("No se encontró la cuenta propietaria del mundo.")
+        val mundoDominio = MundoFactory.crear(tipo, nombre, ipFinal, Usuario(cuentaPropietaria.nickname, cuentaPropietaria.passwordHash))
+        val miembros = if (tipo == "Singleplayer") mapOf(anterior.propietario to "OWNER") else anterior.miembros
+        mundos[i] = anterior.copy(nombre = mundoDominio.nombre, ip = mundoDominio.ip, tipo = tipo, miembros = miembros)
+        guardarYNotificar()
+    }
+
+    /** Elimina un mundo y todos sus aldeanos, tradeos y membresías asociadas. */
+    fun eliminarMundo(id: Int) { require(mundos.removeAll { it.id == id }) { "No se encontró el mundo." }; guardarYNotificar() }
+
+    /** Incorpora un usuario registrado a un mundo Multiplayer con un rango local. */
+    fun agregarMiembro(mundoId: Int, nickname: String, rango: String) {
+        val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
+        require(usuarios.any { it.nickname.equals(nickname, true) }) { "El usuario no está registrado." }
+        require(rango in setOf("NOOB", "PRO", "ADMIN")) { "Rango no válido." }
+        val mundo = mundos[i]; require(mundo.tipo == "Multiplayer") { "Solo los mundos Multiplayer admiten miembros." }
+        require(mundo.miembros.keys.none { it.equals(nickname, true) }) { "El usuario ya pertenece al mundo." }
+        mundos[i] = mundo.copy(miembros = mundo.miembros + (nickname to rango)); guardarYNotificar()
+    }
+
+    /** Cambia el rango local de un miembro sin permitir transferir el rango OWNER. */
+    fun cambiarRangoMiembro(mundoId: Int, nickname: String, rango: String) {
+        require(rango in setOf("NOOB", "PRO", "ADMIN")) { "Rango local no válido." }
+        val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
+        val mundo = mundos[i]
+        require(!mundo.propietario.equals(nickname, true)) { "El rango del propietario no se puede modificar." }
+        require(mundo.miembros.keys.any { it.equals(nickname, true) }) { "El usuario no pertenece al mundo." }
+        val clave = mundo.miembros.keys.first { it.equals(nickname, true) }
+        mundos[i] = mundo.copy(miembros = mundo.miembros + (clave to rango))
+        guardarYNotificar()
+    }
+
+    /** Banea a un usuario únicamente dentro del mundo seleccionado. */
+    fun banearMiembro(mundoId: Int, nickname: String) {
+        val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
+        val mundo = mundos[i]
+        require(!mundo.propietario.equals(nickname, true)) { "No se puede banear al propietario." }
+        require(mundo.miembros.keys.any { it.equals(nickname, true) }) { "El usuario no pertenece al mundo." }
+        val clave = mundo.miembros.keys.first { it.equals(nickname, true) }
+        mundos[i] = mundo.copy(miembros = mundo.miembros + (clave to "BANEADO"))
+        guardarYNotificar()
+    }
+
+    /** Restablece el acceso de un usuario baneado en el mundo con rango NOOB. */
+    fun desbanearMiembro(mundoId: Int, nickname: String) {
+        val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
+        val mundo = mundos[i]
+        val clave = mundo.miembros.keys.firstOrNull { it.equals(nickname, true) } ?: error("El usuario no pertenece al mundo.")
+        require(mundo.miembros[clave] == "BANEADO") { "El usuario no está baneado en este mundo." }
+        mundos[i] = mundo.copy(miembros = mundo.miembros + (clave to "NOOB"))
+        guardarYNotificar()
+    }
+
+    /** Quita a un miembro sin permitir eliminar al propietario del mundo. */
+    fun eliminarMiembro(mundoId: Int, nickname: String) {
+        val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
+        val mundo = mundos[i]
+        require(!mundo.propietario.equals(nickname, true)) { "No se puede quitar al propietario del mundo." }
+        require(mundo.miembros.keys.any { it.equals(nickname, true) }) { "El usuario no pertenece al mundo." }
+        mundos[i] = mundo.copy(miembros = mundo.miembros.filterKeys { !it.equals(nickname, true) })
+        guardarYNotificar()
+    }
+
+    /** Registra un aldeano en el mundo indicado y asigna un identificador. */
+    fun agregarAldeano(mundoId: Int, nombre: String, profesion: String, x: Int, y: Int, z: Int): AldeanoRegistro {
+        require(nombre.isNotBlank()) { "El nombre del aldeano es obligatorio." }
+        val tipoProfesion = TipoProfesion.buscarPorNombre(profesion) ?: error("Profesión no válida.")
+        // Se instancia el modelo del dominio para aplicar sus validaciones y comportamiento.
+        Aldeano(nombre, tipoProfesion, intArrayOf(x, y, z))
+        val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "Selecciona un mundo válido." }
+        val aldeano = AldeanoRegistro(siguienteAldeanoId++, nombre.trim(), tipoProfesion.name, x, y, z)
+        mundos[i] = mundos[i].copy(aldeanos = mundos[i].aldeanos + aldeano); guardarYNotificar(); return aldeano
+    }
+
+    /** Actualiza los atributos del aldeano y limpia sus tradeos si cambia de profesión. */
+    fun actualizarAldeano(mundoId: Int, aldeanoId: Int, nombre: String, profesion: String, x: Int, y: Int, z: Int) {
+        require(nombre.isNotBlank()) { "El nombre del aldeano es obligatorio." }
+        val prof = TipoProfesion.buscarPorNombre(profesion) ?: error("Profesión no válida.")
+        Aldeano(nombre, prof, intArrayOf(x, y, z))
+        val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
+        val mundo = mundos[i]; require(mundo.aldeanos.any { it.id == aldeanoId }) { "No se encontró el aldeano." }
+        val aldeanoActual = mundo.aldeanos.first { it.id == aldeanoId }
+        require(aldeanoActual.profesion != "NITWIT" || prof == TipoProfesion.NITWIT) { "Un Nitwit no puede adquirir una profesión." }
+        mundos[i] = mundo.copy(aldeanos = mundo.aldeanos.map { a ->
+            if (a.id == aldeanoId) a.copy(nombre = nombre.trim(), profesion = prof.name, x = x, y = y, z = z,
+                trades = if (a.profesion != prof.name) emptyList() else a.trades) else a
+        }); guardarYNotificar()
+    }
+
+    /** Elimina un aldeano junto con todos sus tradeos. */
+    fun eliminarAldeano(mundoId: Int, aldeanoId: Int) {
+        val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
+        val m = mundos[i]; require(m.aldeanos.any { it.id == aldeanoId }) { "No se encontró el aldeano." }
+        mundos[i] = m.copy(aldeanos = m.aldeanos.filterNot { it.id == aldeanoId }); guardarYNotificar()
+    }
+
+    /** Agrega un tradeo válido a un aldeano que puede comerciar. */
+    fun agregarTrade(mundoId: Int, aldeanoId: Int, pago: String, cantPago: Int, venta: String, cantVenta: Int) {
+        val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
+        val m = mundos[i]; val a = m.aldeanos.firstOrNull { it.id == aldeanoId } ?: error("No se encontró el aldeano.")
+        require(a.profesion != "NONE" && a.profesion != "NITWIT") { "Este aldeano no puede comerciar." }
+        val modeloTrade = validarTrade(pago, cantPago, venta, cantVenta)
+        require(a.trades.none { mismoTrade(it, modeloTrade) }) { "Ese tradeo ya existe." }
+        val trade = TradeRegistro(modeloTrade.itemRequerido, modeloTrade.cantidadRequerida,
+            modeloTrade.itemOfrecido, modeloTrade.cantidadOfrecida)
+        mundos[i] = m.copy(aldeanos = m.aldeanos.map { if (it.id == aldeanoId) it.copy(trades = it.trades + trade) else it })
+        guardarYNotificar()
+    }
+
+    /** Actualiza un tradeo existente conservando el resto del historial del aldeano. */
+    fun actualizarTrade(mundoId: Int, aldeanoId: Int, indice: Int, pago: String, cantPago: Int, venta: String, cantVenta: Int) {
+        val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
+        val m = mundos[i]; val a = m.aldeanos.firstOrNull { it.id == aldeanoId } ?: error("No se encontró el aldeano.")
+        require(a.profesion != "NONE" && a.profesion != "NITWIT") { "Este aldeano no puede comerciar." }
+        require(indice in a.trades.indices) { "Tradeo no encontrado." }
+        val modeloTrade = validarTrade(pago, cantPago, venta, cantVenta)
+        require(a.trades.filterIndexed { posicion, _ -> posicion != indice }.none { mismoTrade(it, modeloTrade) }) {
+            "Ese tradeo ya existe."
+        }
+        val actualizado = TradeRegistro(modeloTrade.itemRequerido, modeloTrade.cantidadRequerida,
+            modeloTrade.itemOfrecido, modeloTrade.cantidadOfrecida)
+        mundos[i] = m.copy(aldeanos = m.aldeanos.map { aldeano ->
+            if (aldeano.id != aldeanoId) aldeano
+            else aldeano.copy(trades = aldeano.trades.mapIndexed { posicion, trade ->
+                if (posicion == indice) actualizado else trade
+            })
+        })
+        guardarYNotificar()
+    }
+
+    /** Construye el modelo de dominio de un tradeo para reutilizar sus validaciones. */
+    private fun validarTrade(pago: String, cantPago: Int, venta: String, cantVenta: Int): Trade {
+        val nombrePago = pago.trim()
+        val nombreVenta = venta.trim()
+        return Trade(nombrePago, cantPago, nombreVenta, cantVenta)
+    }
+
+    /** Compara dos tradeos con la misma tolerancia de mayúsculas usada en la interfaz. */
+    private fun mismoTrade(registro: TradeRegistro, modelo: Trade): Boolean =
+        registro.itemPago.equals(modelo.itemRequerido, true) &&
+            registro.cantidadPago == modelo.cantidadRequerida &&
+            registro.itemVenta.equals(modelo.itemOfrecido, true) &&
+            registro.cantidadVenta == modelo.cantidadOfrecida
+
+    /** Elimina un tradeo por su índice dentro del aldeano. */
+    fun eliminarTrade(mundoId: Int, aldeanoId: Int, indice: Int) {
+        val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
+        val m = mundos[i]; val a = m.aldeanos.firstOrNull { it.id == aldeanoId } ?: error("No se encontró el aldeano.")
+        require(indice in a.trades.indices) { "Tradeo no encontrado." }
+        mundos[i] = m.copy(aldeanos = m.aldeanos.map { if (it.id == aldeanoId) it.copy(trades = it.trades.filterIndexed { idx, _ -> idx != indice }) else it })
+        guardarYNotificar()
+    }
+
+    /** Genera un hash PBKDF2 con sal aleatoria para no persistir contraseñas en texto plano. */
+    private fun hashPassword(password: String): String {
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val spec = PBEKeySpec(password.toCharArray(), salt, 120_000, 256)
+        val hash = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        spec.clearPassword()
+        return Base64.getEncoder().encodeToString(salt) + "$" + Base64.getEncoder().encodeToString(hash)
+    }
+
+    /** Compara una contraseña ingresada con el hash PBKDF2 almacenado. */
+    private fun verificarPassword(password: String, almacenado: String): Boolean {
+        return try {
+            val partes = almacenado.split('$')
+            if (partes.size != 2) return false
+            val salt = Base64.getDecoder().decode(partes[0])
+            val esperado = Base64.getDecoder().decode(partes[1])
+            val spec = PBEKeySpec(password.toCharArray(), salt, 120_000, 256)
+            val calculado = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+            spec.clearPassword()
+            java.security.MessageDigest.isEqual(esperado, calculado)
+        } catch (_: Exception) { false }
+    }
+
+    private fun guardarYNotificar() {
+        try {
+            guardar()
+            listeners.toList().forEach { it.alCambiar() }
+        } catch (e: Exception) {
+            // Revierte el estado en memoria al último estado persistido si falla la escritura.
+            cargar()
+            throw IllegalStateException("No se pudieron guardar los cambios: ${e.message}", e)
+        }
+    }
+    private fun guardar() {
+        val filas = mutableListOf<List<String>>()
+        usuarios.forEach { filas.add(listOf("U", it.nickname, it.passwordHash, it.rango, it.baneado.toString())) }
+        mundos.forEach { m ->
+            filas.add(listOf("M", m.id.toString(), m.nombre.orEmpty(), m.ip, m.tipo, m.propietario))
+            m.miembros.forEach { (nick, rango) -> filas.add(listOf("R", m.id.toString(), nick, rango)) }
+            m.aldeanos.forEach { a ->
+                filas.add(listOf("A", m.id.toString(), a.id.toString(), a.nombre, a.profesion, a.x.toString(), a.y.toString(), a.z.toString()))
+                a.trades.forEach { t -> filas.add(listOf("T", m.id.toString(), a.id.toString(), t.itemPago, t.cantidadPago.toString(), t.itemVenta, t.cantidadVenta.toString())) }
+            }
+        }
+        archivos.escribir(filas)
+    }
+
+    /** Migra las cuentas y aldeanos de los TXT de la versión de consola a un mundo Multiplayer inicial. */
+    private fun cargarDatosLegados() {
+        val lineasUsuarios = javaClass.getResourceAsStream("/data/usuarios-legado.txt")
+            ?.bufferedReader()?.use { it.readLines() }.orEmpty()
+        val lineasAldeanos = javaClass.getResourceAsStream("/data/aldeanos-legado.txt")
+            ?.bufferedReader()?.use { it.readLines() }.orEmpty()
+
+        usuarios.clear()
+        // El Servidor de consola creaba siempre este administrador en su bloque init.
+        // Se importa para conservar la cuenta administrativa original del proyecto.
+        usuarios.add(UsuarioRegistro("Notch", hashPassword("maincra"), "ADMIN"))
+        lineasUsuarios.forEach { linea ->
+            val partes = linea.split(',')
+            if (partes.size >= 3 && usuarios.none { it.nickname.equals(partes[1].trim(), true) }) {
+                val rangoOriginal = partes[0].trim()
+                val rango = when (rangoOriginal.lowercase()) {
+                    "pro" -> "PRO"
+                    "admin" -> "ADMIN"
+                    else -> "NOOB"
+                }
+                usuarios.add(UsuarioRegistro(partes[1].trim(), hashPassword(partes[2].trim()), rango,
+                    rangoOriginal.equals("Baneado", true)))
+            }
+        }
+
+        val propietario = usuarios.firstOrNull { it.rango == "PRO" } ?: run {
+            val fallback = UsuarioRegistro("Administrador", hashPassword("admin123"), "ADMIN")
+            usuarios.add(fallback)
+            fallback
+        }
+        val aldeanosImportados = lineasAldeanos.mapIndexedNotNull { index, linea ->
+            val partes = linea.split(',')
+            if (partes.size < 3) return@mapIndexedNotNull null
+            val estado = partes[0].trim()
+            val nombre = partes[1].trim()
+            val coordenadas = Regex("[xyz]=(-?\\d+)").findAll(partes[2]).map { it.groupValues[1].toInt() }.toList()
+            if (coordenadas.size != 3) return@mapIndexedNotNull null
+            val profesion = when {
+                estado.equals("Nitwit", true) -> "NITWIT"
+                estado.equals("Cesante", true) -> "NONE"
+                else -> when (partes.getOrNull(3)?.trim()?.lowercase()) {
+                    "librero" -> "LIBRARIAN"
+                    "herrero de armas" -> "WEAPONSMITH"
+                    "armero" -> "ARMORER"
+                    "granjero" -> "FARMER"
+                    else -> "NONE"
+                }
+            }
+            AldeanoRegistro(index + 1, nombre, profesion, coordenadas[0], coordenadas[1], coordenadas[2])
+        }
+        val usuarioDominio = Usuario(propietario.nickname, propietario.passwordHash)
+        MundoFactory.crear("Multiplayer", "Mundo importado", "localhost", usuarioDominio)
+        val miembros = linkedMapOf(propietario.nickname to "OWNER")
+        usuarios.filter { !it.nickname.equals(propietario.nickname, true) }.forEach { user ->
+            miembros[user.nickname] = user.rango
+        }
+        mundos.clear()
+        mundos.add(MundoRegistro(1, "Mundo importado", "localhost", "Multiplayer", propietario.nickname,
+            aldeanosImportados, miembros))
+        siguienteMundoId = 2
+        siguienteAldeanoId = (aldeanosImportados.maxOfOrNull { it.id } ?: 0) + 1
+    }
+
+    private fun cargar() {
+        errorCarga = null
+        try {
+            val rows = archivos.leer()
+            if (rows.isEmpty() && !archivos.existe()) {
+                cargarDatosLegados()
+                guardar()
+                return
+            }
+            usuarios.clear(); usuarios.addAll(rows.filter { it.firstOrNull() == "U" }.map { UsuarioRegistro(it[1], it[2], it[3], it[4].toBoolean()) })
+            val worlds = rows.filter { it.firstOrNull() == "M" }.map { MundoRegistro(it[1].toInt(), it[2].ifBlank { null }, it[3], it[4], it[5], emptyList()) }
+            mundos.clear(); mundos.addAll(worlds.map { m ->
+                val members = rows.filter { it.firstOrNull() == "R" && it[1].toInt() == m.id }.associate { it[2] to it[3] }
+                val villagers = rows.filter { it.firstOrNull() == "A" && it[1].toInt() == m.id }.map { a ->
+                    val id = a[2].toInt()
+                    val trades = rows.filter { it.firstOrNull() == "T" && it[1].toInt() == m.id && it[2].toInt() == id }.map { t -> TradeRegistro(t[3], t[4].toInt(), t[5], t[6].toInt()) }
+                    AldeanoRegistro(id, a[3], a[4], a[5].toInt(), a[6].toInt(), a[7].toInt(), trades)
+                }
+                m.copy(aldeanos = villagers, miembros = if (members.isEmpty()) mapOf(m.propietario to "OWNER") else members)
+            })
+            siguienteMundoId = (mundos.maxOfOrNull { it.id } ?: 0) + 1
+            siguienteAldeanoId = (mundos.flatMap { it.aldeanos }.maxOfOrNull { it.id } ?: 0) + 1
+        } catch (e: Exception) { errorCarga = "No se pudieron cargar los datos: ${e.message}"; usuarios.clear(); mundos.clear() }
+    }
+}

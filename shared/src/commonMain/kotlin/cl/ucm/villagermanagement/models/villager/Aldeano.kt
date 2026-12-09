@@ -1,6 +1,15 @@
 package cl.ucm.villagermanagement.models.villager
 
-class Aldeano {
+/** Entidad que representa un aldeano administrado dentro de un mundo. */
+class Aldeano() {
+    /** Constructor secundario para crear aldeanos con datos iniciales. */
+    constructor(nombre: String, profesion: TipoProfesion, posicion: IntArray) : this() {
+        require(nombre.isNotBlank()) { "El nombre no puede estar vacío." }
+        require(posicion.size == 3) { "La posición debe contener X, Y y Z." }
+        cambiarNombre(nombre)
+        cambiarProfesion(profesion)
+        cambiarPosicion(posicion)
+    }
     private val tradeos: MutableList<Trade> = mutableListOf()
 
     val id: Int = ++contadorId
@@ -34,7 +43,9 @@ class Aldeano {
         return true
     }
 
+    /** Cambia la profesión; un Nitwit conserva permanentemente ese estado. */
     fun cambiarProfesion(newProfession: TipoProfesion) {
+        if (profesion == TipoProfesion.NITWIT) return
         this.profesion = newProfession
     }
 

@@ -5,6 +5,7 @@ package cl.ucm.villagermanagement.models.villager
  *
  * @property nombreVisible Nombre formateado de la profesión.
  */
+/** Profesiones disponibles para los aldeanos del sistema. */
 enum class TipoProfesion(val nombreVisible: String) {
     /** Aldeano sin profesión asignada y sin intercambios.*/
     NONE("None"),
