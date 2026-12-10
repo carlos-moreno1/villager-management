@@ -3,6 +3,11 @@ package cl.ucm.villagermanagement.models.villager
 /**
  * Representa un intercambio de un [Aldeano]. Los nombres se guardan como texto
  * libre para permitir objetos, encantamientos y variantes personalizadas.
+ *
+ * @property itemRequerido Objeto que el jugador entrega.
+ * @property cantidadRequerida Cantidad del objeto requerido.
+ * @property itemOfrecido Objeto que el aldeano entrega.
+ * @property cantidadOfrecida Cantidad del objeto ofrecido.
  */
 data class Trade(
     val itemRequerido: String,
@@ -17,7 +22,12 @@ data class Trade(
         require(cantidadOfrecida > 0) { "La cantidad ofrecida debe ser mayor que cero." }
     }
 
-    /** Constructor secundario para intercambios uno a uno. */
+    /**
+     * Constructor secundario para intercambios uno a uno.
+     *
+     * @param itemRequerido Objeto que el jugador entrega.
+     * @param itemOfrecido Objeto que el aldeano entrega.
+     */
     constructor(itemRequerido: String, itemOfrecido: String) : this(itemRequerido, 1, itemOfrecido, 1)
 
     override fun toString(): String =

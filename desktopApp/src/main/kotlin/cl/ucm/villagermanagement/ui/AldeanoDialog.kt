@@ -29,6 +29,10 @@ import cl.ucm.villagermanagement.models.villager.TipoProfesion
 /**
  * Formulario de creación y edición de aldeanos. La profesión se elige desde un
  * desplegable y un Nitwit queda bloqueado en esa profesión por regla de dominio.
+ *
+ * @param registro Aldeano a editar, o `null` para crear uno nuevo.
+ * @param onDismiss Callback para cerrar el diálogo.
+ * @param onSave Callback con nombre, profesión y coordenadas X, Y y Z.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

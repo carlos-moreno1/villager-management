@@ -20,6 +20,10 @@ import cl.ucm.villagermanagement.data.MundoRegistro
 /**
  * Formulario de creación y edición de mundos. La modalidad se selecciona con
  * chips y las validaciones definitivas se aplican en [cl.ucm.villagermanagement.data.GestorDatos].
+ *
+ * @param registro Mundo a editar, o `null` para crear uno nuevo.
+ * @param onDismiss Callback para cerrar el diálogo.
+ * @param onSave Callback con nombre, IP y modalidad; las validaciones pueden lanzar excepciones.
  */
 @Composable
 internal fun MundoDialog(

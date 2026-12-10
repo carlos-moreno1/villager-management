@@ -23,6 +23,13 @@ enum class RangoUsuario(
         /** Devuelve únicamente los rangos asignables dentro de un mundo, ocultando [DEV]. */
         fun rangosDeMundo(): List<RangoUsuario> = entries.filter { it.esRangoLocal }
 
+        /**
+         * Busca un rango por su nombre técnico del enum o por su nombre visible,
+         * sin distinguir mayúsculas ni espacios externos.
+         *
+         * @param texto Nombre técnico o visible del rango.
+         * @return El [RangoUsuario] encontrado, o `null` si no coincide con ninguno.
+         */
         fun buscarPorNombre(texto: String): RangoUsuario? {
             val textoLimpio = texto.trim()
             return entries.find {
@@ -31,6 +38,12 @@ enum class RangoUsuario(
             }
         }
 
+        /**
+         * Comprueba si un texto corresponde a un rango conocido.
+         *
+         * @param texto Nombre técnico o visible a validar.
+         * @return `true` si existe una coincidencia; `false` en caso contrario.
+         */
         fun esValido(texto: String): Boolean {
             return buscarPorNombre(texto) != null
         }

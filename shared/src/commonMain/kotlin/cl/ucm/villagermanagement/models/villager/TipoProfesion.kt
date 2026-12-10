@@ -27,6 +27,13 @@ enum class TipoProfesion(val nombreVisible: String) {
     override fun toString(): String = nombreVisible
 
     companion object {
+        /**
+         * Busca una profesión por su nombre técnico del enum o por su nombre visible
+         * en español, sin distinguir mayúsculas ni espacios externos.
+         *
+         * @param texto Nombre técnico o visible de la profesión.
+         * @return La [TipoProfesion] encontrada, o `null` si no coincide con ninguna.
+         */
         fun buscarPorNombre(texto: String): TipoProfesion? {
             val textoLimpio = texto.trim()
             return entries.find {

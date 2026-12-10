@@ -22,6 +22,12 @@ abstract class Mundo(nombre: String?, ip: String) {
     var ip: String = ip.trim()
         private set
 
+    /**
+     * Crea un mundo sin nombre visible a partir de su dirección IP.
+     *
+     * @param ip Dirección IP del mundo.
+     * @throws IllegalArgumentException Si [ip] está en blanco.
+     */
     constructor(ip: String) : this(null, ip)
 
     init { require(ip.isNotBlank()) { "IP can not be blank" } }
@@ -204,6 +210,12 @@ class Singleplayer(
     nombre: String,
     ip: String = "localhost"
 ) : Mundo(nombre, ip) {
+    /**
+     * Crea un mundo de un jugador usando `localhost` como dirección.
+     *
+     * @param nombre Nombre visible del mundo.
+     * @param owner Usuario propietario del mundo.
+     */
     constructor(nombre: String, owner: Usuario) : this(owner, nombre, "localhost")
 
     /**
@@ -259,6 +271,15 @@ class Multiplayer(
     owner: Usuario,
     nombre: String? = null
 ) : Mundo(nombre, ip) {
+    /**
+     * Crea un mundo multijugador recibiendo primero el nombre, luego la dirección
+     * y finalmente el propietario.
+     *
+     * @param nombreVisible Nombre visible del mundo; puede ser `null`.
+     * @param direccion Dirección IP del servidor.
+     * @param propietario Usuario creador que recibe el rango [RangoUsuario.OWNER].
+     * @throws IllegalArgumentException Si [direccion] está en blanco.
+     */
     constructor(nombreVisible: String?, direccion: String, propietario: Usuario) : this(direccion, propietario, nombreVisible)
 
     private val miembros: MutableMap<Usuario, RangoUsuario> = mutableMapOf()

@@ -28,6 +28,13 @@ import cl.ucm.villagermanagement.data.TradeRegistro
 /**
  * Panel de tradeos de un aldeano. Permite consultar, agregar, editar y eliminar
  * intercambios; las validaciones de cantidades y objetos se delegan al repositorio.
+ *
+ * @param aldeano Aldeano cuyos tradeos se administran.
+ * @param puedeEditar Indica si el usuario puede agregar, editar o eliminar tradeos.
+ * @param onDismiss Callback para cerrar el diálogo.
+ * @param onAdd Callback para agregar un tradeo con pago, cantidad, venta y cantidad.
+ * @param onUpdate Callback para actualizar un tradeo por índice.
+ * @param onDelete Callback para eliminar un tradeo por índice.
  */
 @Composable
 internal fun TradeDialog(

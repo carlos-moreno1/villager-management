@@ -11,22 +11,68 @@ import java.util.Base64
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
-/** Cuenta anterior con su estado global dentro de la aplicación (`DEV` o cuenta estándar). */
+/**
+ * Cuenta global registrada en el sistema.
+ *
+ * @property nickname Nombre único de la cuenta.
+ * @property passwordHash Hash PBKDF2 con sal, nunca la contraseña en texto plano.
+ * @property rango Rango global de la cuenta (`NOOB` o `DEV`).
+ * @property baneado Indica si el inicio de sesión global está bloqueado.
+ */
 data class UsuarioRegistro(val nickname: String, val passwordHash: String, val rango: String, val baneado: Boolean = false)
-/** Intercambio anterior de un aldeano. */
+
+/**
+ * Intercambio persistido de un aldeano.
+ *
+ * @property itemPago Objeto que el jugador entrega en el intercambio.
+ * @property cantidadPago Cantidad del objeto entregado por el jugador.
+ * @property itemVenta Objeto que el aldeano entrega al jugador.
+ * @property cantidadVenta Cantidad del objeto entregado por el aldeano.
+ */
 data class TradeRegistro(val itemPago: String, val cantidadPago: Int, val itemVenta: String, val cantidadVenta: Int)
-/** Aldeano anterior dentro de un mundo. */
+
+/**
+ * Aldeano persistido dentro de un mundo.
+ *
+ * @property id Identificador único del aldeano dentro del mundo.
+ * @property nombre Nombre visible del aldeano.
+ * @property profesion Nombre técnico de la [TipoProfesion] (por ejemplo, `FARMER`).
+ * @property x Coordenada X de la posición.
+ * @property y Coordenada Y de la posición.
+ * @property z Coordenada Z de la posición.
+ * @property trades Tradeos registrados para el aldeano.
+ */
 data class AldeanoRegistro(
     val id: Int, val nombre: String, val profesion: String, val x: Int, val y: Int, val z: Int,
     val trades: List<TradeRegistro> = emptyList()
 )
-/** Mundo y todos los datos que dependen de él. */
+
+/**
+ * Mundo persistido junto con todos los datos que dependen de él.
+ *
+ * @property id Identificador único del mundo.
+ * @property nombre Nombre visible; `null` si el mundo no tiene nombre.
+ * @property ip Dirección IP o `localhost`.
+ * @property tipo Modalidad del mundo (`Singleplayer` o `Multiplayer`).
+ * @property propietario Nickname del usuario propietario.
+ * @property aldeanos Aldeanos registrados en el mundo.
+ * @property miembros Nicknames y rangos locales de los miembros.
+ * @property historialBaneos Baneos locales aplicados en el mundo.
+ */
 data class MundoRegistro(
     val id: Int, val nombre: String?, val ip: String, val tipo: String, val propietario: String,
     val aldeanos: List<AldeanoRegistro>, val miembros: Map<String, String> = emptyMap(),
     val historialBaneos: List<RegistroBaneo> = emptyList()
 )
-/** Participación de un usuario en un mundo específico junto a su rango local. */
+
+/**
+ * Participación de un usuario en un mundo específico junto a su rango local.
+ *
+ * @property mundoId Identificador del mundo.
+ * @property nombreMundo Nombre visible del mundo o su IP si no tiene nombre.
+ * @property tipo Modalidad del mundo.
+ * @property rango Rango local del usuario en ese mundo.
+ */
 data class MembresiaMundo(
     val mundoId: Int,
     val nombreMundo: String,
@@ -55,30 +101,58 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
     private val listeners = mutableListOf<CambioListener>()
     private var siguienteMundoId = 1
     private var siguienteAldeanoId = 1
+    /** Mensaje de la última carga fallida, o `null` si la carga fue correcta. */
     var errorCarga: String? = null
         private set
 
     init { cargar() }
 
-    /** Registra un observador que recibirá avisos después de mantener cambios. */
+    /**
+     * Registra un observador que será notificado después de cada cambio persistido.
+     *
+     * @param listener Observador a agregar; se ignora si ya está registrado.
+     */
     fun observar(listener: CambioListener) { if (!listeners.contains(listener)) listeners.add(listener) }
-    /** Elimina un observador previamente registrado. */
+    /**
+     * Elimina un observador previamente registrado.
+     *
+     * @param listener Observador a quitar.
+     */
     fun dejarDeObservar(listener: CambioListener) { listeners.remove(listener) }
-    /** Devuelve una copia de la colección de mundos. */
+    /**
+     * Devuelve una copia de los mundos registrados.
+     *
+     * @return Lista inmutable de [MundoRegistro].
+     */
     fun listar(): List<MundoRegistro> = mundos.toList()
-    /** Devuelve una copia de las cuentas registradas. */
+    /**
+     * Devuelve una copia de las cuentas registradas.
+     *
+     * @return Lista inmutable de [UsuarioRegistro].
+     */
     fun listarUsuarios(): List<UsuarioRegistro> = usuarios.toList()
 
-    /** Devuelve una copia del historial global de baneos de cuentas aplicados desde `Settings`. */
+    /**
+     * Devuelve una copia del historial global de baneos aplicados desde `Settings`.
+     *
+     * @return Lista inmutable de [RegistroBaneo].
+     */
     fun historialBaneosGlobal(): List<RegistroBaneo> = historialBaneosGlobal.toList()
 
-    /** Devuelve una copia del historial de baneos locales de un mundo Multiplayer. */
+    /**
+     * Devuelve una copia del historial de baneos locales de un mundo.
+     *
+     * @param mundoId Identificador del mundo.
+     * @return Lista de sanciones; vacía si el mundo no existe o no es `Multiplayer`.
+     */
     fun historialBaneosDeMundo(mundoId: Int): List<RegistroBaneo> =
         mundos.firstOrNull { it.id == mundoId && it.tipo == "Multiplayer" }?.historialBaneos.orEmpty()
 
     /**
      * Limpia el historial global conservando únicamente el último registro de cada
      * cuenta que sigue baneada. No modifica el estado de baneo de las cuentas.
+     *
+     * @throws IllegalStateException Si falla el guardado de los cambios.
      */
     fun limpiarHistorialBaneosGlobal() {
         val activos = usuarios.filter { it.baneado }.map { it.nickname.lowercase() }.toSet()
@@ -92,6 +166,10 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
     /**
      * Limpia el historial local de un mundo conservando únicamente el último registro
      * de cada miembro que sigue baneado. No modifica las membresías.
+     *
+     * @param mundoId Identificador del mundo.
+     * @throws IllegalArgumentException Si el mundo no existe o no es `Multiplayer`.
+     * @throws IllegalStateException Si falla el guardado de los cambios.
      */
     fun limpiarHistorialBaneosDeMundo(mundoId: Int) {
         val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
@@ -123,6 +201,9 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
     /**
      * Obtiene todos los mundos (`Singleplayer` y `Multiplayer`) donde participa un usuario
      * junto con el rango local asignado en cada uno.
+     *
+     * @param nickname Nickname de la cuenta a consultar.
+     * @return Lista de membresías; vacía si el usuario no participa en ningún mundo.
      */
     fun obtenerMundosDeUsuario(nickname: String): List<MembresiaMundo> {
         return mundos.mapNotNull { mundo ->
@@ -140,7 +221,16 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
         }
     }
 
-    /** Registra una cuenta nueva con estado estándar (`NOOB`). */
+    /**
+     * Registra una cuenta nueva con estado estándar (`NOOB`).
+     *
+     * @param nickname Nickname único de la cuenta.
+     * @param password Contraseña en texto plano; se almacena como hash PBKDF2.
+     * @return La cuenta creada.
+     * @throws IllegalArgumentException Si el nickname está vacío, la contraseña tiene
+     *   menos de cuatro caracteres o el nickname ya existe.
+     * @throws IllegalStateException Si falla el guardado de los cambios.
+     */
     fun registrar(nickname: String, password: String): UsuarioRegistro {
         require(nickname.isNotBlank()) { "El usuario no puede estar vacío." }
         require(password.length >= 4) { "La contraseña debe tener al menos 4 caracteres." }
@@ -153,7 +243,12 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
 
     /**
      * Autentica una cuenta distinguiendo entre credenciales inválidas y una cuenta baneada.
-     * El motivo solo se revela cuando la contraseña es correcta.
+     * El motivo del baneo solo se revela cuando la contraseña es correcta.
+     *
+     * @param nickname Nickname de la cuenta.
+     * @param password Contraseña en texto plano a verificar.
+     * @return [ResultadoLogin.Exito], [ResultadoLogin.Baneado] o
+     *   [ResultadoLogin.CredencialesInvalidas] según corresponda.
      */
     fun autenticar(nickname: String, password: String): ResultadoLogin {
         val usuario = usuarios.firstOrNull {
@@ -171,6 +266,12 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
     /**
      * Bloquea el inicio de sesión global de una cuenta estándar y registra la sanción
      * en el historial global con el responsable y el motivo indicados.
+     *
+     * @param nickname Nickname de la cuenta a banear.
+     * @param responsable Nickname de quien aplica la sanción.
+     * @param motivo Motivo del baneo; si está vacío se usa un texto genérico.
+     * @throws IllegalArgumentException Si la cuenta no existe o es `DEV`.
+     * @throws IllegalStateException Si falla el guardado de los cambios.
      */
     fun banear(nickname: String, responsable: String, motivo: String = "") {
         val i = usuarios.indexOfFirst { it.nickname.equals(nickname, true) }
@@ -183,7 +284,13 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
         guardarYNotificar()
     }
 
-    /** Restablece el acceso de una cuenta previamente baneada. */
+    /**
+     * Restablece el acceso de una cuenta previamente baneada.
+     *
+     * @param nickname Nickname de la cuenta a desbanear.
+     * @throws IllegalArgumentException Si la cuenta no existe.
+     * @throws IllegalStateException Si falla el guardado de los cambios.
+     */
     fun desbanear(nickname: String) {
         val i = usuarios.indexOfFirst { it.nickname.equals(nickname, true) }
         require(i >= 0) { "No existe ese usuario." }
@@ -191,7 +298,18 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
         guardarYNotificar()
     }
 
-    /** Crea un mundo, valida su modalidad mediante [MundoFactory] y asigna el rango OWNER al creador. */
+    /**
+     * Crea un mundo, valida su modalidad mediante [MundoFactory] y asigna el rango
+     * `OWNER` al creador.
+     *
+     * @param nombre Nombre visible; obligatorio para `Singleplayer` y opcional para `Multiplayer`.
+     * @param ip Dirección IP; para `Singleplayer` se usa `localhost` si está vacía.
+     * @param tipo Modalidad del mundo: `Singleplayer` o `Multiplayer`.
+     * @param propietario Nickname de la cuenta propietaria.
+     * @return El mundo creado.
+     * @throws IllegalArgumentException Si la modalidad o los datos del mundo no son válidos.
+     * @throws IllegalStateException Si la cuenta propietaria no existe o falla el guardado.
+     */
     fun crearMundo(nombre: String?, ip: String, tipo: String, propietario: String): MundoRegistro {
         val user = usuarios.firstOrNull { it.nickname.equals(propietario, true) } ?: error("Usuario no encontrado.")
         val mundoDominio = MundoFactory.crear(tipo, nombre, ip, Usuario(user.nickname, user.passwordHash))
@@ -201,7 +319,16 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
         return mundo
     }
 
-    /** Actualiza nombre, IP y modalidad de un mundo existente, validando con [MundoFactory]. */
+    /**
+     * Actualiza nombre, IP y modalidad de un mundo existente, validando con [MundoFactory].
+     *
+     * @param id Identificador del mundo.
+     * @param nombre Nuevo nombre visible.
+     * @param ip Nueva dirección IP.
+     * @param tipo Nueva modalidad: `Singleplayer` o `Multiplayer`.
+     * @throws IllegalArgumentException Si el mundo no existe o los datos no son válidos.
+     * @throws IllegalStateException Si no se encuentra la cuenta propietaria o falla el guardado.
+     */
     fun actualizarMundo(id: Int, nombre: String?, ip: String, tipo: String) {
         val i = mundos.indexOfFirst { it.id == id }; require(i >= 0) { "No se encontró el mundo." }
         val anterior = mundos[i]
@@ -220,10 +347,25 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
         guardarYNotificar()
     }
 
-    /** Elimina un mundo y todos sus aldeanos, tradeos y membresías asociadas. */
+    /**
+     * Elimina un mundo y todos sus aldeanos, tradeos y membresías asociadas.
+     *
+     * @param id Identificador del mundo.
+     * @throws IllegalArgumentException Si el mundo no existe.
+     * @throws IllegalStateException Si falla el guardado de los cambios.
+     */
     fun eliminarMundo(id: Int) { require(mundos.removeAll { it.id == id }) { "No se encontró el mundo." }; guardarYNotificar() }
 
-    /** Incorpora un usuario registrado a un mundo Multiplayer con un rango local (no admite DEV). */
+    /**
+     * Incorpora un usuario registrado a un mundo `Multiplayer` con un rango local.
+     *
+     * @param mundoId Identificador del mundo.
+     * @param nickname Nickname del usuario a incorporar.
+     * @param rango Rango local: `NOOB`, `PRO` o `ADMIN`.
+     * @throws IllegalArgumentException Si el mundo no es `Multiplayer`, el rango no es
+     *   asignable o el usuario ya pertenece al mundo.
+     * @throws IllegalStateException Si el usuario no existe o falla el guardado.
+     */
     fun agregarMiembro(mundoId: Int, nickname: String, rango: String) {
         val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
         val usuarioRegistrado = usuarios.firstOrNull { it.nickname.equals(nickname, true) }
@@ -234,7 +376,17 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
         mundos[i] = mundo.copy(miembros = mundo.miembros + (usuarioRegistrado.nickname to rango)); guardarYNotificar()
     }
 
-    /** Cambia el rango local de un miembro sin permitir transferir el rango OWNER ni asignar DEV. */
+    /**
+     * Cambia el rango local de un miembro sin permitir modificar al propietario ni
+     * asignar `DEV`.
+     *
+     * @param mundoId Identificador del mundo.
+     * @param nickname Nickname del miembro.
+     * @param rango Nuevo rango local: `NOOB`, `PRO` o `ADMIN`.
+     * @throws IllegalArgumentException Si el mundo o el miembro no existen, el rango
+     *   no es válido o se intenta modificar al propietario.
+     * @throws IllegalStateException Si falla el guardado de los cambios.
+     */
     fun cambiarRangoMiembro(mundoId: Int, nickname: String, rango: String) {
         require(rango in setOf("NOOB", "PRO", "ADMIN")) { "Rango local no válido." }
         val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
@@ -249,6 +401,14 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
     /**
      * Banea a un usuario únicamente dentro del mundo seleccionado y guarda la sanción
      * en el historial local de ese mundo.
+     *
+     * @param mundoId Identificador del mundo.
+     * @param nickname Nickname del miembro a banear.
+     * @param responsable Nickname de quien aplica la sanción.
+     * @param motivo Motivo del baneo; si está vacío se usa un texto genérico.
+     * @throws IllegalArgumentException Si el mundo no es `Multiplayer`, el usuario no
+     *   pertenece al mundo, es el propietario o ya está baneado.
+     * @throws IllegalStateException Si falla el guardado de los cambios.
      */
     fun banearMiembro(mundoId: Int, nickname: String, responsable: String, motivo: String = "") {
         val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
@@ -266,7 +426,14 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
         guardarYNotificar()
     }
 
-    /** Restablece el acceso de un usuario baneado en el mundo con rango NOOB. */
+    /**
+     * Restablece el acceso de un usuario baneado en el mundo con rango `NOOB`.
+     *
+     * @param mundoId Identificador del mundo.
+     * @param nickname Nickname del miembro a desbanear.
+     * @throws IllegalArgumentException Si el mundo no existe o el usuario no está baneado.
+     * @throws IllegalStateException Si el usuario no pertenece al mundo o falla el guardado.
+     */
     fun desbanearMiembro(mundoId: Int, nickname: String) {
         val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
         val mundo = mundos[i]
@@ -276,7 +443,15 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
         guardarYNotificar()
     }
 
-    /** Quita a un miembro sin permitir eliminar al propietario del mundo. */
+    /**
+     * Quita a un miembro sin permitir eliminar al propietario del mundo.
+     *
+     * @param mundoId Identificador del mundo.
+     * @param nickname Nickname del miembro a quitar.
+     * @throws IllegalArgumentException Si el mundo no existe, el usuario es el
+     *   propietario o no pertenece al mundo.
+     * @throws IllegalStateException Si falla el guardado de los cambios.
+     */
     fun eliminarMiembro(mundoId: Int, nickname: String) {
         val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
         val mundo = mundos[i]
@@ -286,7 +461,20 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
         guardarYNotificar()
     }
 
-    /** Registra un aldeano en el mundo indicado y asigna un identificador. */
+    /**
+     * Registra un aldeano en el mundo indicado y asigna un identificador.
+     *
+     * @param mundoId Identificador del mundo.
+     * @param nombre Nombre visible del aldeano.
+     * @param profesion Nombre técnico o visible de la profesión.
+     * @param x Coordenada X.
+     * @param y Coordenada Y.
+     * @param z Coordenada Z.
+     * @return El aldeano creado.
+     * @throws IllegalArgumentException Si el nombre está vacío, las coordenadas no son
+     *   válidas o el mundo no existe.
+     * @throws IllegalStateException Si la profesión no es válida o falla el guardado.
+     */
     fun agregarAldeano(mundoId: Int, nombre: String, profesion: String, x: Int, y: Int, z: Int): AldeanoRegistro {
         require(nombre.isNotBlank()) { "El nombre del aldeano es obligatorio." }
         val tipoProfesion = TipoProfesion.buscarPorNombre(profesion) ?: error("Profesión no válida.")
@@ -296,7 +484,20 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
         mundos[i] = mundos[i].copy(aldeanos = mundos[i].aldeanos + aldeano); guardarYNotificar(); return aldeano
     }
 
-    /** Actualiza los atributos del aldeano y limpia sus tradeos si cambia de profesión. */
+    /**
+     * Actualiza los atributos del aldeano y limpia sus tradeos si cambia de profesión.
+     *
+     * @param mundoId Identificador del mundo.
+     * @param aldeanoId Identificador del aldeano.
+     * @param nombre Nuevo nombre visible.
+     * @param profesion Nueva profesión.
+     * @param x Nueva coordenada X.
+     * @param y Nueva coordenada Y.
+     * @param z Nueva coordenada Z.
+     * @throws IllegalArgumentException Si el nombre está vacío, las coordenadas no son
+     *   válidas, el aldeano no existe o se intenta cambiar la profesión de un `NITWIT`.
+     * @throws IllegalStateException Si la profesión no es válida o falla el guardado.
+     */
     fun actualizarAldeano(mundoId: Int, aldeanoId: Int, nombre: String, profesion: String, x: Int, y: Int, z: Int) {
         require(nombre.isNotBlank()) { "El nombre del aldeano es obligatorio." }
         val prof = TipoProfesion.buscarPorNombre(profesion) ?: error("Profesión no válida.")
@@ -311,14 +512,33 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
         }); guardarYNotificar()
     }
 
-    /** Elimina un aldeano junto con todos sus tradeos. */
+    /**
+     * Elimina un aldeano junto con todos sus tradeos.
+     *
+     * @param mundoId Identificador del mundo.
+     * @param aldeanoId Identificador del aldeano.
+     * @throws IllegalArgumentException Si el mundo o el aldeano no existen.
+     * @throws IllegalStateException Si falla el guardado de los cambios.
+     */
     fun eliminarAldeano(mundoId: Int, aldeanoId: Int) {
         val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
         val m = mundos[i]; require(m.aldeanos.any { it.id == aldeanoId }) { "No se encontró el aldeano." }
         mundos[i] = m.copy(aldeanos = m.aldeanos.filterNot { it.id == aldeanoId }); guardarYNotificar()
     }
 
-    /** Agrega un tradeo válido a un aldeano que puede comerciar. */
+    /**
+     * Agrega un tradeo válido a un aldeano que puede comerciar.
+     *
+     * @param mundoId Identificador del mundo.
+     * @param aldeanoId Identificador del aldeano.
+     * @param pago Objeto que entrega el jugador.
+     * @param cantPago Cantidad del objeto entregado.
+     * @param venta Objeto que entrega el aldeano.
+     * @param cantVenta Cantidad del objeto ofrecido.
+     * @throws IllegalArgumentException Si el mundo no existe, el aldeano no puede
+     *   comerciar, los datos del tradeo no son válidos o el tradeo ya existe.
+     * @throws IllegalStateException Si el aldeano no existe o falla el guardado.
+     */
     fun agregarTrade(mundoId: Int, aldeanoId: Int, pago: String, cantPago: Int, venta: String, cantVenta: Int) {
         val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
         val m = mundos[i]; val a = m.aldeanos.firstOrNull { it.id == aldeanoId } ?: error("No se encontró el aldeano.")
@@ -331,7 +551,21 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
         guardarYNotificar()
     }
 
-    /** Actualiza un tradeo existente conservando el resto del historial del aldeano. */
+    /**
+     * Actualiza un tradeo existente conservando el resto del historial del aldeano.
+     *
+     * @param mundoId Identificador del mundo.
+     * @param aldeanoId Identificador del aldeano.
+     * @param indice Índice base cero del tradeo.
+     * @param pago Nuevo objeto entregado por el jugador.
+     * @param cantPago Nueva cantidad entregada.
+     * @param venta Nuevo objeto entregado por el aldeano.
+     * @param cantVenta Nueva cantidad ofrecida.
+     * @throws IllegalArgumentException Si el mundo no existe, el aldeano no puede
+     *   comerciar, el índice no es válido, los datos no son válidos o el tradeo
+     *   duplicaría a otro.
+     * @throws IllegalStateException Si el aldeano no existe o falla el guardado.
+     */
     fun actualizarTrade(mundoId: Int, aldeanoId: Int, indice: Int, pago: String, cantPago: Int, venta: String, cantVenta: Int) {
         val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
         val m = mundos[i]; val a = m.aldeanos.firstOrNull { it.id == aldeanoId } ?: error("No se encontró el aldeano.")
@@ -366,7 +600,15 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
                 registro.itemVenta.equals(modelo.itemOfrecido, true) &&
                 registro.cantidadVenta == modelo.cantidadOfrecida
 
-    /** Elimina un tradeo por su índice dentro del aldeano. */
+    /**
+     * Elimina un tradeo por su índice dentro del aldeano.
+     *
+     * @param mundoId Identificador del mundo.
+     * @param aldeanoId Identificador del aldeano.
+     * @param indice Índice base cero del tradeo.
+     * @throws IllegalArgumentException Si el mundo no existe o el índice no es válido.
+     * @throws IllegalStateException Si el aldeano no existe o falla el guardado.
+     */
     fun eliminarTrade(mundoId: Int, aldeanoId: Int, indice: Int) {
         val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
         val m = mundos[i]; val a = m.aldeanos.firstOrNull { it.id == aldeanoId } ?: error("No se encontró el aldeano.")
@@ -406,6 +648,11 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
     private fun normalizarResponsable(responsable: String): String =
         responsable.trim().ifBlank { "Sistema" }
 
+    /**
+     * Persiste el estado actual y notifica a los observadores. Si el guardado falla,
+     * recarga desde disco para descartar cambios parciales y propaga un
+     * [IllegalStateException].
+     */
     private fun guardarYNotificar() {
         try {
             guardar()
@@ -416,6 +663,10 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
         }
     }
 
+    /**
+     * Serializa cuentas, historial global, mundos, miembros, baneos locales, aldeanos y
+     * tradeos en filas tipadas (`U`, `BG`, `M`, `R`, `BL`, `A`, `T`) para [ArchivoFacade].
+     */
     private fun guardar() {
         val filas = mutableListOf<List<String>>()
         usuarios.forEach { filas.add(listOf("U", it.nickname, it.passwordHash, it.rango, it.baneado.toString())) }
@@ -505,6 +756,11 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
         siguienteAldeanoId = (aldeanosImportados.maxOfOrNull { it.id } ?: 0) + 1
     }
 
+    /**
+     * Carga el estado desde disco con política tolerante: omite filas con formato
+     * inválido y mantiene las colecciones vacías si el archivo no existe. Solo ante un
+     * error inesperado registra el mensaje en [errorCarga] y limpia las colecciones.
+     */
     private fun cargar() {
         errorCarga = null
         try {

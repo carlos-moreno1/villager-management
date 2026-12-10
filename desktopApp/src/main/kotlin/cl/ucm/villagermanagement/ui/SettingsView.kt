@@ -32,6 +32,12 @@ import cl.ucm.villagermanagement.data.UsuarioRegistro
 /**
  * Vista de configuración de la cuenta. Expone la ruta de persistencia y, para
  * cuentas con rango global `DEV`, la inspección de mundos/rangos por usuario y baneos globales.
+ *
+ * @param gestor Repositorio de datos y operaciones administrativas.
+ * @param version Contador que fuerza la relectura del repositorio cuando cambian los datos.
+ * @param cuenta Cuenta autenticada que consulta la configuración.
+ * @param onBack Callback para volver a la pantalla principal.
+ * @param onError Callback para propagar mensajes de error a la pantalla principal.
  */
 @Composable
 internal fun SettingsView(

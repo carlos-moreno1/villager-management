@@ -54,6 +54,13 @@ import cl.ucm.villagermanagement.models.villager.TipoProfesion
 /**
  * Pantalla principal de administración. Compone la barra superior, la lista de
  * mundos, el panel de aldeanos y los diálogos de creación, edición y tradeos.
+ *
+ * @param gestor Repositorio de datos y operaciones CRUD.
+ * @param version Contador que fuerza la relectura del repositorio cuando cambian los datos.
+ * @param cuenta Cuenta autenticada de la sesión actual.
+ * @param modoOscuro Indica si el tema oscuro está activo.
+ * @param onToggleTema Callback para alternar el tema.
+ * @param onLogout Callback para cerrar la sesión.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

@@ -37,6 +37,11 @@ import cl.ucm.villagermanagement.data.UsuarioRegistro
 /**
  * Pantalla de autenticación. Permite iniciar sesión o registrar una cuenta,
  * alternar el tema y mostrar u ocultar la contraseña sin salir de la vista.
+ *
+ * @param gestor Repositorio de datos y autenticación.
+ * @param modoOscuro Indica si el tema oscuro está activo.
+ * @param onToggleTema Callback para alternar el tema.
+ * @param onLogin Callback invocado con la cuenta autenticada.
  */
 @Composable
 internal fun AuthView(

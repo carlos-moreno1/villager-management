@@ -2,7 +2,13 @@ package cl.ucm.villagermanagement.models.villager
 
 /** Entidad que representa un aldeano administrado dentro de un mundo. */
 class Aldeano() {
-    /** Constructor secundario para crear aldeanos con datos iniciales. */
+    /**
+     * Constructor secundario para crear aldeanos con datos iniciales.
+     *
+     * @param nombre Nombre visible del aldeano.
+     * @param profesion Profesión inicial.
+     * @param posicion Coordenadas X, Y y Z.
+     */
     constructor(nombre: String, profesion: TipoProfesion, posicion: IntArray) : this() {
         require(nombre.isNotBlank()) { "El nombre no puede estar vacío." }
         require(posicion.size == 3) { "La posición debe contener X, Y y Z." }
@@ -13,12 +19,14 @@ class Aldeano() {
 
     private val tradeos: MutableList<Trade> = mutableListOf()
 
+    /** Identificador autoincremental asignado al crear el aldeano; es local al proceso. */
     val id: Int = ++contadorId
 
     companion object {
         private var contadorId = 0
     }
 
+    /** Nombre visible del aldeano; solo se modifica mediante [cambiarNombre]. */
     var nombre: String = "Unnamed"
         private set
 
@@ -28,6 +36,10 @@ class Aldeano() {
     val posicion: IntArray
         get() = posicionInterna.copyOf()
 
+    /**
+     * Profesión actual del aldeano. Al cambiarla se eliminan todos sus tradeos,
+     * porque los intercambios dependen de la profesión.
+     */
     var profesion: TipoProfesion = TipoProfesion.NONE
         private set(value) {
             if (field != value) {
