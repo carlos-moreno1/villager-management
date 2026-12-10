@@ -14,11 +14,11 @@ class ArchivoFacade {
     private val directorio = File("data")
     private val archivo = File(directorio, "datos.tsv")
 
-    /** Indica si ya existe un archivo de persistencia para evitar repetir la migración inicial. */
+    /** Indica si ya existe un archivo anterior para evitar repetir la migración inicial. */
     fun existe(): Boolean = archivo.exists()
 
     /**
-     * Lee registros persistidos. Si el archivo no existe, devuelve una colección vacía.
+     * Lee registros anteriores. Si el archivo no existe, devuelve una colección vacía.
      * Las líneas con Base64 inválido se omiten para no perder el resto de los datos.
      */
     fun leer(): List<List<String>> {
@@ -30,7 +30,7 @@ class ArchivoFacade {
             }
     }
 
-    /** Reemplaza el contenido persistido de forma consistente. */
+    /** Reemplaza el contenido anterior de forma consistente. */
     fun escribir(registros: List<List<String>>) {
         if (!directorio.exists() && !directorio.mkdirs()) {
             throw IllegalStateException("No fue posible crear el directorio de datos.")
