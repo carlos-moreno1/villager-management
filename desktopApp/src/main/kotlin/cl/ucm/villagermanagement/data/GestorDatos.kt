@@ -11,11 +11,11 @@ import java.util.Base64
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
-/** Cuenta persistida con su estado global dentro de la aplicación (`DEV` o cuenta estándar). */
+/** Cuenta anterior con su estado global dentro de la aplicación (`DEV` o cuenta estándar). */
 data class UsuarioRegistro(val nickname: String, val passwordHash: String, val rango: String, val baneado: Boolean = false)
-/** Intercambio persistido de un aldeano. */
+/** Intercambio anterior de un aldeano. */
 data class TradeRegistro(val itemPago: String, val cantidadPago: Int, val itemVenta: String, val cantidadVenta: Int)
-/** Aldeano persistido dentro de un mundo. */
+/** Aldeano anterior dentro de un mundo. */
 data class AldeanoRegistro(
     val id: Int, val nombre: String, val profesion: String, val x: Int, val y: Int, val z: Int,
     val trades: List<TradeRegistro> = emptyList()
@@ -60,7 +60,7 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
 
     init { cargar() }
 
-    /** Registra un observador que recibirá avisos después de persistir cambios. */
+    /** Registra un observador que recibirá avisos después de mantener cambios. */
     fun observar(listener: CambioListener) { if (!listeners.contains(listener)) listeners.add(listener) }
     /** Elimina un observador previamente registrado. */
     fun dejarDeObservar(listener: CambioListener) { listeners.remove(listener) }
@@ -375,7 +375,7 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
         guardarYNotificar()
     }
 
-    /** Genera un hash PBKDF2 con sal aleatoria para no persistir contraseñas en texto plano. */
+    /** Genera un hash PBKDF2 con sal aleatoria para no mantener contraseñas en texto plano. */
     private fun hashPassword(password: String): String {
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
         val spec = PBEKeySpec(password.toCharArray(), salt, 120_000, 256)
