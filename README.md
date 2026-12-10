@@ -2,6 +2,24 @@
 
 Aplicación de escritorio desarrollada con Kotlin Multiplatform (KMP) y Compose Multiplatform. Permite administrar varios mundos de Minecraft y mantener separados los aldeanos, usuarios y tradeos asociados a cada mundo.
 
+## Ejecución
+
+Requisitos: JDK 21 y conexión inicial a internet para que Gradle descargue la distribución y dependencias necesarias.
+
+Windows:
+
+```powershell
+.\gradlew.bat :desktopApp:run
+```
+
+Linux/macOS:
+
+```bash
+./gradlew :desktopApp:run
+```
+
+La terminal solo inicia la aplicación. La interacción de gestión se realiza en la ventana de escritorio. Los datos se guardan en `data/` dentro del directorio de ejecución; con los comandos anteriores, en `desktopApp/data/datos.tsv`.
+
 ## Evolución del proyecto
 
 La aplicación toma como punto de partida el sistema de consola de la Unidad 2. Conserva sus conceptos de usuarios y rangos (`Noob`, `Pro`, `Admin` y `Baneado`), a los que se agregan el rango local `Owner` para el propietario de cada mundo y el rango global `Dev` para supervisión del sistema, además de aldeanos empleados/sin profesión/Nitwit y tradeos. El dominio se amplía para permitir gestionar varios mundos independientes.
@@ -11,15 +29,15 @@ Al primer inicio, si todavía no existe el archivo de persistencia, se importan 
 ## Funcionalidades
 
 - Registro e inicio de sesión. Las contraseñas nuevas y las importadas se almacenan mediante hash PBKDF2 con sal aleatoria.
-- Roles locales por mundo: `NOOB`, `PRO`, `ADMIN`, `OWNER` y `BANEADO`; además del rol global `DEV` para administración general del sistema. Las cuentas baneadas globalmente no pueden iniciar sesión: tras validar la contraseña se muestra el motivo de su último baneo (sin mostrar el responsable).
+- Roles locales por mundo: `NOOB`, `PRO`, `ADMIN`, `OWNER` y `BANEADO`; además del rol global `DEV` para administración general del sistema. Las cuentas baneadas globalmente no pueden iniciar sesión: tras validar la contraseña se muestra el motivo de su último baneo.
 - Gestión de mundos `Singleplayer` y `Multiplayer`: crear, editar y eliminar.
   - Singleplayer exige nombre y utiliza `localhost` si no se indica IP.
   - Multiplayer permite nombre opcional y exige IP.
   - Cada mundo tiene un propietario (`OWNER`). Los mundos `Multiplayer` además admiten miembros con un rango local propio.
 - Gestión de aldeanos dentro del mundo seleccionado: crear, listar, buscar, editar y eliminar.
-- Búsqueda de aldeanos por nombre, profesión visible en español (o nombre técnico del enum) y por objeto de tradeo. Los filtros se combinan y ocultan los aldeanos que no tienen coincidencias.
+- Búsqueda de aldeanos por nombre, profesión visible y por objeto de tradeo. Los filtros se combinan y ocultan los aldeanos que no tienen coincidencias.
 - Profesiones del catálogo `TipoProfesion`. `NONE` representa un aldeano sin profesión y `NITWIT` representa un aldeano que no puede comerciar.
-- Gestión de tradeos de aldeanos con profesión: agregar, consultar, editar y eliminar intercambios. Los nombres de los objetos son texto libre.
+- Gestión de tradeos de aldeanos con profesión: agregar, consultar, editar y eliminar intercambios.
 - Inspección global de usuarios, mundos asociados, baneos/desbaneos globales y su historial para `DEV` desde `Settings`. El historial global solo es visible para `DEV`, permite buscar por nickname y limpiarse con doble confirmación conservando el último registro de cada cuenta todavía baneada.
 - Gestión de miembros en mundos `Multiplayer`: agregar, cambiar rango, banear (registrando el historial local del mundo), desbanear y eliminar. El historial local solo es visible para `OWNER`, `ADMIN` o `DEV`, permite buscar por nickname y limpiarse con doble confirmación conservando el último registro de cada miembro todavía baneado. Los mundos `Singleplayer` no tienen historial de baneos. Un miembro baneado sigue viendo el mundo en su lista, pero al seleccionarlo se muestra un aviso con el motivo y el responsable en lugar del panel del mundo.
 - Confirmación antes de eliminar mundos, aldeanos, tradeos y miembros. Los tradeos se eliminan junto con su aldeano y todos los datos dependientes desaparecen al eliminar un mundo.
@@ -50,9 +68,9 @@ La cuenta `Notch` (`maincra`) se conserva durante la migración con rango global
 
 ## Patrones de diseño
 
-1. **Creacional — Factory (`MundoFactory`)**: instancia y valida el subtipo `Singleplayer` o `Multiplayer` según la modalidad elegida, asignando `localhost` por defecto en partidas `Singleplayer` cuando no se indica una IP. `GestorDatos` utiliza la instancia resultante para construir el registro persistido, de modo que las reglas de creación no se duplican.
-2. **Estructural — Facade (`ArchivoFacade`)**: oculta los detalles del sistema de archivos y presenta operaciones de lectura/escritura TSV a la capa de datos. La escritura usa un archivo temporal y un reemplazo atómico, con respaldo a un reemplazo simple si el sistema de archivos no admite la operación atómica.
-3. **Comportamiento — Observer (`CambioListener`)**: `GestorDatos` notifica a la interfaz cuando una operación cambia los datos. `App` se suscribe con `DisposableEffect` y libera el observador al desmontarse.
+1. **Creacional Factory (`MundoFactory`)**: instancia y valida el subtipo `Singleplayer` o `Multiplayer` según la modalidad elegida, asignando `localhost` por defecto en partidas `Singleplayer` cuando no se indica una IP. `GestorDatos` utiliza la instancia resultante para construir el registro persistido, de modo que las reglas de creación no se duplican.
+2. **Estructural Facade (`ArchivoFacade`)**: oculta los detalles del sistema de archivos y presenta operaciones de lectura/escritura TSV a la capa de datos. La escritura usa un archivo temporal y un reemplazo atómico, con respaldo a un reemplazo simple si el sistema de archivos no admite la operación atómica.
+3. **Comportamiento Observer (`CambioListener`)**: `GestorDatos` notifica a la interfaz cuando una operación cambia los datos. `App` se suscribe con `DisposableEffect` y libera el observador al desmontarse.
 
 ## Persistencia
 
@@ -371,25 +389,6 @@ classDiagram
     MundoRegistro ..> UsuarioRegistro : propietario y miembros
     AldeanoRegistro o-- "0..*" TradeRegistro : contiene
 ```
-
-## Ejecución
-
-Requisitos: JDK 21 y conexión inicial a internet para que Gradle descargue la distribución y dependencias necesarias.
-
-Windows:
-
-```powershell
-.\gradlew.bat :desktopApp:run
-```
-
-Linux/macOS:
-
-```bash
-./gradlew :desktopApp:run
-```
-
-La terminal solo inicia la aplicación. La interacción de gestión se realiza en la ventana de escritorio. Los datos se guardan en `data/` dentro del directorio de ejecución; con los comandos anteriores, en `desktopApp/data/datos.tsv`.
-
 ## Cuentas heredadas de demostración
 
 | Usuario | Contraseña | Acceso inicial |
