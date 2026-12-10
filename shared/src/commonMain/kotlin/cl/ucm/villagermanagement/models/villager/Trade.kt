@@ -17,6 +17,9 @@ data class Trade(
         require(cantidadOfrecida > 0) { "La cantidad ofrecida debe ser mayor que cero." }
     }
 
+    /** Constructor secundario para intercambios uno a uno. */
+    constructor(itemRequerido: String, itemOfrecido: String) : this(itemRequerido, 1, itemOfrecido, 1)
+
     override fun toString(): String =
         "${cantidadRequerida}x$itemRequerido ➔ ${cantidadOfrecida}x$itemOfrecido"
 }

@@ -151,11 +151,6 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
         return cuenta
     }
 
-    /** Valida las credenciales y bloquea las cuentas baneadas. El nickname distingue mayúsculas. */
-    fun login(nickname: String, password: String): UsuarioRegistro? = usuarios.firstOrNull {
-        it.nickname == nickname.trim() && verificarPassword(password, it.passwordHash) && !it.baneado
-    }
-
     /**
      * Autentica una cuenta distinguiendo entre credenciales inválidas y una cuenta baneada.
      * El motivo solo se revela cuando la contraseña es correcta.
@@ -196,31 +191,23 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
         guardarYNotificar()
     }
 
-    /** Crea un mundo, valida su modalidad y asigna el rango OWNER al creador. */
+    /** Crea un mundo, valida su modalidad mediante [MundoFactory] y asigna el rango OWNER al creador. */
     fun crearMundo(nombre: String?, ip: String, tipo: String, propietario: String): MundoRegistro {
         val user = usuarios.firstOrNull { it.nickname.equals(propietario, true) } ?: error("Usuario no encontrado.")
-        require(tipo == "Singleplayer" || tipo == "Multiplayer") { "Modalidad no válida." }
-        val ipFinal = if (tipo == "Singleplayer" && ip.isBlank()) "localhost" else ip.trim()
-        require(ipFinal.isNotBlank()) { "La IP es obligatoria para Multiplayer." }
-        if (tipo == "Singleplayer") require(!nombre.isNullOrBlank()) { "El nombre es obligatorio para Singleplayer." }
-        val mundoDominio = MundoFactory.crear(tipo, nombre, ipFinal, Usuario(user.nickname, user.passwordHash))
+        val mundoDominio = MundoFactory.crear(tipo, nombre, ip, Usuario(user.nickname, user.passwordHash))
         val mundo = MundoRegistro(siguienteMundoId++, mundoDominio.nombre, mundoDominio.ip, tipo, user.nickname, emptyList(), mapOf(user.nickname to "OWNER"))
         mundos.add(mundo)
         guardarYNotificar()
         return mundo
     }
 
-    /** Actualiza nombre, IP y modalidad de un mundo existente. */
+    /** Actualiza nombre, IP y modalidad de un mundo existente, validando con [MundoFactory]. */
     fun actualizarMundo(id: Int, nombre: String?, ip: String, tipo: String) {
         val i = mundos.indexOfFirst { it.id == id }; require(i >= 0) { "No se encontró el mundo." }
-        require(tipo == "Singleplayer" || tipo == "Multiplayer") { "Modalidad no válida." }
-        val ipFinal = if (tipo == "Singleplayer" && ip.isBlank()) "localhost" else ip.trim()
-        require(ipFinal.isNotBlank()) { "La IP es obligatoria para Multiplayer." }
-        if (tipo == "Singleplayer") require(!nombre.isNullOrBlank()) { "El nombre es obligatorio para Singleplayer." }
         val anterior = mundos[i]
         val cuentaPropietaria = usuarios.firstOrNull { it.nickname.equals(anterior.propietario, true) }
             ?: error("No se encontró la cuenta propietaria del mundo.")
-        val mundoDominio = MundoFactory.crear(tipo, nombre, ipFinal, Usuario(cuentaPropietaria.nickname, cuentaPropietaria.passwordHash))
+        val mundoDominio = MundoFactory.crear(tipo, nombre, ip, Usuario(cuentaPropietaria.nickname, cuentaPropietaria.passwordHash))
         val miembros = if (tipo == "Singleplayer") mapOf(anterior.propietario to "OWNER") else anterior.miembros
         val historialBaneos = if (tipo == "Singleplayer") emptyList() else anterior.historialBaneos
         mundos[i] = anterior.copy(
@@ -529,33 +516,55 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
             }
             usuarios.clear()
             usuarios.addAll(
-                rows.filter { it.firstOrNull() == "U" }.map {
-                    val nick = it[1]
-                    val rangoNormalizado = if (nick.equals("Notch", true) && it[3] == "ADMIN") "DEV" else it[3]
-                    UsuarioRegistro(nick, it[2], rangoNormalizado, it[4].toBoolean())
+                rows.filter { it.firstOrNull() == "U" }.mapNotNull { fila ->
+                    if (fila.size < 3) return@mapNotNull null
+                    val nick = fila[1]
+                    val rango = fila.getOrNull(3) ?: "NOOB"
+                    val rangoNormalizado = if (nick.equals("Notch", true) && rango == "ADMIN") "DEV" else rango
+                    UsuarioRegistro(nick, fila[2], rangoNormalizado, fila.getOrNull(4)?.toBoolean() ?: false)
                 }
             )
             historialBaneosGlobal.clear()
             historialBaneosGlobal.addAll(
-                rows.filter { it.firstOrNull() == "BG" }.map {
-                    RegistroBaneo(it[1], it[2], it[3])
+                rows.filter { it.firstOrNull() == "BG" }.mapNotNull { fila ->
+                    if (fila.size < 4) return@mapNotNull null
+                    RegistroBaneo(fila[1], fila[2], fila[3])
                 }
             )
-            val worlds = rows.filter { it.firstOrNull() == "M" }.map { MundoRegistro(it[1].toInt(), it[2].ifBlank { null }, it[3], it[4], it[5], emptyList()) }
+            val worlds = rows.filter { it.firstOrNull() == "M" }.mapNotNull { fila ->
+                if (fila.size < 6) return@mapNotNull null
+                val id = fila[1].toIntOrNull() ?: return@mapNotNull null
+                MundoRegistro(id, fila[2].ifBlank { null }, fila[3], fila[4], fila[5], emptyList())
+            }
             mundos.clear(); mundos.addAll(worlds.map { m ->
-                val members = rows.filter { it.firstOrNull() == "R" && it[1].toInt() == m.id }.associate { it[2] to it[3] }
+                val members = rows
+                    .filter { it.firstOrNull() == "R" && it.size >= 4 && it[1].toIntOrNull() == m.id }
+                    .associate { it[2] to it[3] }
                 val baneos = if (m.tipo == "Multiplayer") {
-                    rows.filter { it.firstOrNull() == "BL" && it[1].toInt() == m.id }.map { b ->
-                        RegistroBaneo(b[2], b[3], b[4])
-                    }
+                    rows.filter { it.firstOrNull() == "BL" && it.size >= 5 && it[1].toIntOrNull() == m.id }
+                        .map { b -> RegistroBaneo(b[2], b[3], b[4]) }
                 } else {
                     emptyList()
                 }
-                val villagers = rows.filter { it.firstOrNull() == "A" && it[1].toInt() == m.id }.map { a ->
-                    val id = a[2].toInt()
-                    val trades = rows.filter { it.firstOrNull() == "T" && it[1].toInt() == m.id && it[2].toInt() == id }.map { t -> TradeRegistro(t[3], t[4].toInt(), t[5], t[6].toInt()) }
-                    AldeanoRegistro(id, a[3], a[4], a[5].toInt(), a[6].toInt(), a[7].toInt(), trades)
-                }
+                val villagers = rows
+                    .filter { it.firstOrNull() == "A" && it.size >= 8 && it[1].toIntOrNull() == m.id }
+                    .mapNotNull { a ->
+                        val id = a[2].toIntOrNull() ?: return@mapNotNull null
+                        val x = a[5].toIntOrNull() ?: return@mapNotNull null
+                        val y = a[6].toIntOrNull() ?: return@mapNotNull null
+                        val z = a[7].toIntOrNull() ?: return@mapNotNull null
+                        val trades = rows
+                            .filter {
+                                it.firstOrNull() == "T" && it.size >= 7 &&
+                                    it[1].toIntOrNull() == m.id && it[2].toIntOrNull() == id
+                            }
+                            .mapNotNull { t ->
+                                val cantidadPago = t[4].toIntOrNull() ?: return@mapNotNull null
+                                val cantidadVenta = t[6].toIntOrNull() ?: return@mapNotNull null
+                                TradeRegistro(t[3], cantidadPago, t[5], cantidadVenta)
+                            }
+                        AldeanoRegistro(id, a[3], a[4], x, y, z, trades)
+                    }
                 m.copy(aldeanos = villagers, miembros = if (members.isEmpty()) mapOf(m.propietario to "OWNER") else members,
                     historialBaneos = baneos)
             })

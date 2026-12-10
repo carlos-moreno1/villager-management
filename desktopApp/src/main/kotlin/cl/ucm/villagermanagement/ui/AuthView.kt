@@ -126,7 +126,7 @@ internal fun AuthView(
                     Text(if (registro) "Ya tengo una cuenta" else "Crear una cuenta")
                 }
                 Text(
-                    "La primera cuenta registrada obtiene permisos ADMIN.",
+                    "Las cuentas nuevas se crean con rango Noob. El rango local se asigna por mundo.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

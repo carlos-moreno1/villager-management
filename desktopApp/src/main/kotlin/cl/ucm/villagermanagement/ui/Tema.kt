@@ -4,7 +4,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
 import cl.ucm.villagermanagement.models.villager.TipoProfesion
-import java.io.File
+import java.text.Normalizer
 
 /**
  * Escala de formas compartida por la interfaz. Mantiene esquinas apenas redondeadas
@@ -25,20 +25,21 @@ internal fun etiquetaProfesion(tipo: TipoProfesion): String = when (tipo) {
     else -> tipo.nombreVisible
 }
 
-/** Archivo local donde se conserva la preferencia visual del usuario. */
-private fun archivoTema(): File =
-    File(File(System.getProperty("user.home"), ".villager-management"), "tema.txt")
-
-/** Lee la preferencia de tema oscuro; ante cualquier error conserva el tema claro. */
-internal fun leerTemaOscuro(): Boolean = runCatching {
-    archivoTema().readText().trim().equals("oscuro", ignoreCase = true)
-}.getOrDefault(false)
-
-/** Persiste la preferencia de tema sin interrumpir la interfaz si el disco falla. */
-internal fun guardarTemaOscuro(oscuro: Boolean) {
-    runCatching {
-        val archivo = archivoTema()
-        archivo.parentFile?.mkdirs()
-        archivo.writeText(if (oscuro) "oscuro" else "claro")
-    }
+/**
+ * Comprueba si una profesión guardada coincide con el texto de búsqueda.
+ * Acepta el nombre técnico del enum, el nombre visible en español y la etiqueta
+ * completa de la interfaz. La comparación ignora mayúsculas y tildes.
+ */
+internal fun profesionCoincide(profesionGuardada: String, consulta: String): Boolean {
+    val tipo = TipoProfesion.buscarPorNombre(profesionGuardada) ?: TipoProfesion.NONE
+    val consultaNormalizada = normalizarTexto(consulta)
+    if (consultaNormalizada.isEmpty()) return true
+    return listOf(tipo.name, tipo.nombreVisible, etiquetaProfesion(tipo))
+        .any { normalizarTexto(it).contains(consultaNormalizada) }
 }
+
+/** Normaliza mayúsculas y marcas diacríticas para búsquedas flexibles. */
+private fun normalizarTexto(valor: String): String =
+    Normalizer.normalize(valor.trim(), Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "")
+        .lowercase()

@@ -146,12 +146,11 @@ abstract class Mundo(nombre: String?, ip: String) {
      *
      * @param id Identificador del [Aldeano].
      * @param nuevaProfesion Nueva profesión de tipo [cl.ucm.villagermanagement.models.villager.TipoProfesion].
-     * @return `true` si el aldeano fue encontrado y actualizado; `false` en caso contrario.
+     * @return `true` si el aldeano fue encontrado y la profesión pudo actualizarse; `false` si no existe o es Nitwit.
      */
     fun editarProfesionAldeano(id: Int, nuevaProfesion: TipoProfesion): Boolean {
         val aldeano = buscarAldeanoPorId(id) ?: return false
-        aldeano.cambiarProfesion(nuevaProfesion)
-        return true
+        return aldeano.cambiarProfesion(nuevaProfesion)
     }
 
     /**
@@ -299,11 +298,14 @@ class Multiplayer(
 
     /**
      * Obtiene el [RangoUsuario] local asignado a un [Usuario] dentro de este servidor.
+     * Un usuario con rango global [RangoUsuario.DEV] mantiene acceso efectivo aunque
+     * no figure como miembro, por lo que se le reconoce como [RangoUsuario.OWNER].
      *
      * @param usuario Instancia de [Usuario] a consultar.
      * @return El [RangoUsuario] dentro del servidor, o `null` si no pertenece a la lista local.
      */
-    override fun obtenerRangoUsuario(usuario: Usuario): RangoUsuario? = miembros[usuario]
+    override fun obtenerRangoUsuario(usuario: Usuario): RangoUsuario? =
+        miembros[usuario] ?: if (usuario.esDev()) RangoUsuario.OWNER else null
 
     /**
      * Obtiene una copia de solo lectura con los usuarios miembros y su rango en este servidor.

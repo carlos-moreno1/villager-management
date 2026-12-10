@@ -45,6 +45,7 @@ internal fun SettingsView(
     var usuarioInspeccionado by remember { mutableStateOf<UsuarioRegistro?>(null) }
     var usuarioABanear by remember { mutableStateOf<UsuarioRegistro?>(null) }
     var motivoBaneo by remember { mutableStateOf("") }
+    var errorBaneo by remember { mutableStateOf("") }
     var verHistorialGlobal by remember { mutableStateOf(false) }
 
     Column(
@@ -60,7 +61,7 @@ internal fun SettingsView(
             TextButton(shape = MaterialTheme.shapes.small, onClick = onBack) { Text("Volver") }
         }
         Text("Cuenta: ${cuenta.nickname}${if (cuenta.rango == "DEV") " · Dev" else ""}")
-        Text("Persistencia local: ~/.villager-management/datos.tsv")
+        Text("Persistencia local: data/datos.tsv (relativo a la carpeta de ejecución)")
 
         if (cuenta.rango == "DEV") {
             HorizontalDivider()
@@ -118,6 +119,7 @@ internal fun SettingsView(
                                             }
                                         } else {
                                             motivoBaneo = ""
+                                            errorBaneo = ""
                                             usuarioABanear = usuario
                                         }
                                     }
@@ -178,7 +180,7 @@ internal fun SettingsView(
 
     usuarioABanear?.let { objetivo ->
         AlertDialog(
-            onDismissRequest = { usuarioABanear = null },
+            onDismissRequest = { usuarioABanear = null; errorBaneo = "" },
             title = { Text("Banear a ${objetivo.nickname}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -190,6 +192,7 @@ internal fun SettingsView(
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
+                    if (errorBaneo.isNotBlank()) Text(errorBaneo, color = MaterialTheme.colorScheme.error)
                 }
             },
             confirmButton = {
@@ -201,14 +204,15 @@ internal fun SettingsView(
                             onError("")
                             usuarioABanear = null
                             motivoBaneo = ""
+                            errorBaneo = ""
                         } catch (e: Exception) {
-                            onError(e.message ?: "Error")
+                            errorBaneo = e.message ?: "No fue posible banear la cuenta."
                         }
                     }
                 ) { Text("Banear") }
             },
             dismissButton = {
-                TextButton(shape = MaterialTheme.shapes.small, onClick = { usuarioABanear = null }) { Text("Cancelar") }
+                TextButton(shape = MaterialTheme.shapes.small, onClick = { usuarioABanear = null; errorBaneo = "" }) { Text("Cancelar") }
             }
         )
     }
@@ -216,12 +220,13 @@ internal fun SettingsView(
     if (verHistorialGlobal) {
         var filtroHistorial by remember { mutableStateOf("") }
         var pasoLimpieza by remember { mutableStateOf(0) }
+        var errorHistorial by remember { mutableStateOf("") }
         val historial = remember(version) { gestor.historialBaneosGlobal() }
         val historialFiltrado = historial
             .filter { it.usuarioBaneado.contains(filtroHistorial.trim(), true) }
             .asReversed()
         AlertDialog(
-            onDismissRequest = { verHistorialGlobal = false; pasoLimpieza = 0 },
+            onDismissRequest = { verHistorialGlobal = false; pasoLimpieza = 0; errorHistorial = "" },
             title = {
                 Text(
                     if (pasoLimpieza == 0) "Historial global de baneos"
@@ -260,10 +265,13 @@ internal fun SettingsView(
                                 }
                             }
                         }
+                        if (errorHistorial.isNotBlank()) {
+                            Text(errorHistorial, color = MaterialTheme.colorScheme.error)
+                        }
                         if (historial.isNotEmpty()) {
                             TextButton(
                                 shape = MaterialTheme.shapes.small,
-                                onClick = { pasoLimpieza = 1 }
+                                onClick = { pasoLimpieza = 1; errorHistorial = "" }
                             ) { Text("Limpiar historial (excepto baneos activos)") }
                         }
                     }
@@ -287,8 +295,9 @@ internal fun SettingsView(
                             try {
                                 gestor.limpiarHistorialBaneosGlobal()
                                 onError("")
+                                errorHistorial = ""
                             } catch (e: Exception) {
-                                onError(e.message ?: "Error")
+                                errorHistorial = e.message ?: "No fue posible limpiar el historial."
                             }
                             pasoLimpieza = 0
                             filtroHistorial = ""

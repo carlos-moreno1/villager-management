@@ -17,6 +17,7 @@ Al primer inicio, si todavía no existe el archivo de persistencia, se importan 
   - Multiplayer permite nombre opcional y exige IP.
   - Cada mundo tiene un propietario (`OWNER`). Los mundos `Multiplayer` además admiten miembros con un rango local propio.
 - Gestión de aldeanos dentro del mundo seleccionado: crear, listar, buscar, editar y eliminar.
+- Búsqueda de aldeanos por nombre, profesión visible en español (o nombre técnico del enum) y por objeto de tradeo. Los filtros se combinan y ocultan los aldeanos que no tienen coincidencias.
 - Profesiones del catálogo `TipoProfesion`. `NONE` representa un aldeano sin profesión y `NITWIT` representa un aldeano que no puede comerciar.
 - Gestión de tradeos de aldeanos con profesión: agregar, consultar, editar y eliminar intercambios. Los nombres de los objetos son texto libre.
 - Inspección global de usuarios, mundos asociados, baneos/desbaneos globales y su historial para `DEV` desde `Settings`. El historial global solo es visible para `DEV`, permite buscar por nickname y limpiarse con doble confirmación conservando el último registro de cada cuenta todavía baneada.
@@ -55,13 +56,13 @@ La cuenta `Notch` (`maincra`) se conserva durante la migración con rango global
 
 ## Persistencia
 
-Los datos se guardan en `~/.villager-management/datos.tsv`. El archivo usa registros tipados (`U`, `M`, `R`, `A`, `T`, `BG`, `BL`) y codificación Base64 por campo para evitar conflictos con tabulaciones y saltos de línea. Los registros `BG` conservan el historial global de baneos de cuentas (usuario, responsable y motivo) y los registros `BL` el historial local de baneos por mundo. Las contraseñas se almacenan como hash PBKDF2 con sal; no se guardan en texto plano en el archivo de persistencia. Cada escritura se realiza sobre `datos.tmp` y luego se reemplaza el archivo definitivo, reduciendo el riesgo de corrupción ante interrupciones. La preferencia de tema claro/oscuro se guarda aparte en `~/.villager-management/tema.txt`.
+Los datos se guardan en `data/datos.tsv`, relativo a la carpeta desde la que se ejecuta la aplicación. Con `.\gradlew.bat :desktopApp:run`, el archivo queda en `desktopApp/data/datos.tsv`, dentro del proyecto y sin depender del usuario de Windows. El archivo usa registros tipados (`U`, `M`, `R`, `A`, `T`, `BG`, `BL`) y codificación Base64 por campo para evitar conflictos con tabulaciones y saltos de línea. Los registros `BG` conservan el historial global de baneos de cuentas (usuario, responsable y motivo) y los registros `BL` el historial local de baneos por mundo. Las contraseñas se almacenan como hash PBKDF2 con sal; no se guardan en texto plano en el archivo de persistencia. Cada escritura se realiza sobre `data/datos.tmp` y luego se reemplaza el archivo definitivo, reduciendo el riesgo de corrupción ante interrupciones. La lectura omite filas decodificables inválidas y tolera columnas antiguas opcionales, de modo que un registro defectuoso no descarta el resto de los datos. La preferencia de tema claro/oscuro se guarda aparte en `data/tema.txt`.
 
 ## Estructura
 
 - `shared/src/commonMain/kotlin/cl/ucm/villagermanagement/models`: modelos de dominio reutilizables (`Mundo`, `Singleplayer`, `Multiplayer`, `Usuario`, `Aldeano`, `Trade`, `RangoUsuario`, `TipoProfesion`, `RegistroBaneo`).
 - `desktopApp/src/main/kotlin/cl/ucm/villagermanagement/models`: fábrica `MundoFactory`, que valida y crea el subtipo de mundo solicitado.
-- `desktopApp/src/main/kotlin/cl/ucm/villagermanagement/data`: repositorio (`GestorDatos`), DTOs de persistencia y fachada de archivos (`ArchivoFacade`).
+- `desktopApp/src/main/kotlin/cl/ucm/villagermanagement/data`: repositorio (`GestorDatos`), DTOs de persistencia, fachada de archivos (`ArchivoFacade`) y preferencia de tema (`PreferenciasTema`).
 - `desktopApp/src/main/kotlin/cl/ucm/villagermanagement/ui`: capa de presentación dividida en `Tema.kt`, `AuthView.kt`, `MainView.kt`, `MundoDialog.kt`, `AldeanoDialog.kt`, `TradeDialog.kt` y `SettingsView.kt`.
 - `desktopApp/src/main/kotlin/cl/ucm/villagermanagement/App.kt`: punto de composición que conecta el repositorio, la sesión y el tema.
 - `desktopApp/src/main/kotlin/cl/ucm/villagermanagement/main.kt`: punto de entrada que abre la ventana de escritorio.
@@ -122,7 +123,7 @@ classDiagram
       +eliminarTradeoAldeano(id, index) Boolean
       +cantidadUsuarios() Int
       +tieneUsuario(usuario) Boolean
-      +obtenerRangoUsuario(usuario) RangoUsuario
+      +obtenerRangoUsuario(usuario) RangoUsuario?
       +autenticarUsuario(nickname, password) Boolean
     }
     class Singleplayer {
@@ -131,7 +132,7 @@ classDiagram
       +Singleplayer(nombre, owner)
       +cantidadUsuarios() Int
       +tieneUsuario(usuario) Boolean
-      +obtenerRangoUsuario(usuario) RangoUsuario
+      +obtenerRangoUsuario(usuario) RangoUsuario?
       +autenticarUsuario(nickname, password) Boolean
     }
     class Multiplayer {
@@ -141,7 +142,7 @@ classDiagram
       +Multiplayer(nombreVisible, direccion, propietario)
       +cantidadUsuarios() Int
       +tieneUsuario(usuario) Boolean
-      +obtenerRangoUsuario(usuario) RangoUsuario
+      +obtenerRangoUsuario(usuario) RangoUsuario?
       +obtenerMiembros() Map~Usuario,RangoUsuario~
       +obtenerUsuarios() List~Usuario~
       +obtenerHistorialBaneos() List~RegistroBaneo~
@@ -171,7 +172,7 @@ classDiagram
       +Aldeano(nombre, profesion, posicion)
       +cambiarNombre(newName) Boolean
       +cambiarPosicion(newPosition) Boolean
-      +cambiarProfesion(newProfession) Unit
+      +cambiarProfesion(newProfession) Boolean
       +agregarTradeo(trade) Boolean
       +eliminarTradeoPorIndice(index) Boolean
       +tieneTradeo(trade) Boolean
@@ -183,6 +184,7 @@ classDiagram
       +String itemOfrecido
       +Int cantidadOfrecida
       +Trade(itemRequerido, cantidadRequerida, itemOfrecido, cantidadOfrecida)
+      +Trade(itemRequerido, itemOfrecido)
     }
 
     class RangoUsuario {
@@ -242,6 +244,7 @@ classDiagram
       +String propietario
       +List~AldeanoRegistro~ aldeanos
       +Map~String,String~ miembros
+      +List~RegistroBaneo~ historialBaneos
     }
     class AldeanoRegistro {
       <<DTO>>
@@ -280,17 +283,21 @@ classDiagram
       +dejarDeObservar(listener) Unit
       +listar() List~MundoRegistro~
       +listarUsuarios() List~UsuarioRegistro~
+      +historialBaneosGlobal() List~RegistroBaneo~
+      +historialBaneosDeMundo(mundoId) List~RegistroBaneo~
+      +limpiarHistorialBaneosGlobal() Unit
+      +limpiarHistorialBaneosDeMundo(mundoId) Unit
       +obtenerMundosDeUsuario(nickname) List~MembresiaMundo~
       +registrar(nickname, password) UsuarioRegistro
-      +login(nickname, password) UsuarioRegistro
-      +banear(nickname) Unit
+      +autenticar(nickname, password) ResultadoLogin
+      +banear(nickname, responsable, motivo) Unit
       +desbanear(nickname) Unit
       +crearMundo(nombre, ip, tipo, propietario) MundoRegistro
       +actualizarMundo(id, nombre, ip, tipo) Unit
       +eliminarMundo(id) Unit
       +agregarMiembro(mundoId, nickname, rango) Unit
       +cambiarRangoMiembro(mundoId, nickname, rango) Unit
-      +banearMiembro(mundoId, nickname) Unit
+      +banearMiembro(mundoId, nickname, responsable, motivo) Unit
       +desbanearMiembro(mundoId, nickname) Unit
       +eliminarMiembro(mundoId, nickname) Unit
       +agregarAldeano(mundoId, nombre, profesion, x, y, z) AldeanoRegistro
@@ -315,6 +322,20 @@ classDiagram
       <<interface>>
       +alCambiar() Unit
     }
+    class ResultadoLogin {
+      <<sealed>>
+    }
+    class Exito {
+      <<DTO>>
+      +UsuarioRegistro usuario
+    }
+    class Baneado {
+      <<DTO>>
+      +String motivo
+    }
+    class CredencialesInvalidas {
+      <<object>>
+    }
 
     App --> GestorDatos : crea y observa
     AuthView --> GestorDatos : autentica
@@ -335,9 +356,14 @@ classDiagram
     Multiplayer o-- "0..*" RangoUsuario : rangos
     Multiplayer o-- "0..*" RegistroBaneo : historial
 
+    ResultadoLogin <|.. Exito
+    ResultadoLogin <|.. Baneado
+    ResultadoLogin <|.. CredencialesInvalidas
+
     GestorDatos --> ArchivoFacade : persiste
     GestorDatos --> MundoFactory : crea y valida
     GestorDatos --> CambioListener : notifica
+    GestorDatos ..> ResultadoLogin : autentica
     GestorDatos o-- "0..*" MundoRegistro : administra
     GestorDatos o-- "0..*" UsuarioRegistro : administra
     GestorDatos ..> MembresiaMundo : consulta
@@ -362,7 +388,7 @@ Linux/macOS:
 ./gradlew :desktopApp:run
 ```
 
-La terminal solo inicia la aplicación. La interacción de gestión se realiza en la ventana de escritorio.
+La terminal solo inicia la aplicación. La interacción de gestión se realiza en la ventana de escritorio. Los datos se guardan en `data/` dentro del directorio de ejecución; con los comandos anteriores, en `desktopApp/data/datos.tsv`.
 
 ## Cuentas heredadas de demostración
 
@@ -377,4 +403,4 @@ La cuenta `Notch` se mantiene para conservar el comportamiento administrativo de
 
 ## Manejo de errores
 
-Las validaciones de dominio y persistencia generan excepciones controladas. Los formularios capturan errores de validación y formato numérico y los presentan en la interfaz. Los errores de lectura/escritura se propagan al controlador de interfaz; si falla una escritura, el repositorio recarga el último estado persistido para evitar conservar cambios solo en memoria.
+Las validaciones de dominio y persistencia generan excepciones controladas. Los formularios capturan errores de validación y formato numérico y los presentan dentro del diálogo correspondiente. Los errores de lectura/escritura se propagan al controlador de interfaz; si falla una escritura, el repositorio recarga el último estado persistido para evitar conservar cambios solo en memoria. La carga del archivo ignora filas ilegibles y acepta columnas opcionales ausentes para no invalidar el resto de la persistencia.
