@@ -38,7 +38,7 @@ internal fun profesionCoincide(profesionGuardada: String, consulta: String): Boo
         .any { normalizarTexto(it).contains(consultaNormalizada) }
 }
 
-/** Normaliza mayúsculas y marcas diacríticas para búsquedas flexibles. */
+/** Normaliza mayúsculas y marcas de texto especiales para búsquedas flexibles. */
 private fun normalizarTexto(valor: String): String =
     Normalizer.normalize(valor.trim(), Normalizer.Form.NFD)
         .replace(Regex("\\p{M}+"), "")
