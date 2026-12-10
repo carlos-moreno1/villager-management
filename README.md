@@ -11,7 +11,7 @@ Al primer inicio, si todavía no existe el archivo de persistencia, se importan 
 ## Funcionalidades
 
 - Registro e inicio de sesión. Las contraseñas nuevas y las importadas se almacenan mediante hash PBKDF2 con sal aleatoria.
-- Roles locales por mundo: `NOOB`, `PRO`, `ADMIN`, `OWNER` y `BANEADO`; además del rol global `DEV` para administración general del sistema. Las cuentas baneadas globalmente no pueden iniciar sesión.
+- Roles locales por mundo: `NOOB`, `PRO`, `ADMIN`, `OWNER` y `BANEADO`; además del rol global `DEV` para administración general del sistema. Las cuentas baneadas globalmente no pueden iniciar sesión: tras validar la contraseña se muestra el motivo de su último baneo (sin mostrar el responsable).
 - Gestión de mundos `Singleplayer` y `Multiplayer`: crear, editar y eliminar.
   - Singleplayer exige nombre y utiliza `localhost` si no se indica IP.
   - Multiplayer permite nombre opcional y exige IP.
@@ -19,8 +19,8 @@ Al primer inicio, si todavía no existe el archivo de persistencia, se importan 
 - Gestión de aldeanos dentro del mundo seleccionado: crear, listar, buscar, editar y eliminar.
 - Profesiones del catálogo `TipoProfesion`. `NONE` representa un aldeano sin profesión y `NITWIT` representa un aldeano que no puede comerciar.
 - Gestión de tradeos de aldeanos con profesión: agregar, consultar, editar y eliminar intercambios. Los nombres de los objetos son texto libre.
-- Inspección global de usuarios, mundos asociados y baneos/desbaneos globales para `DEV` desde `Settings`.
-- Gestión de miembros en mundos `Multiplayer`: agregar, cambiar rango, banear, desbanear y eliminar.
+- Inspección global de usuarios, mundos asociados, baneos/desbaneos globales y su historial para `DEV` desde `Settings`. El historial global solo es visible para `DEV`, permite buscar por nickname y limpiarse con doble confirmación conservando el último registro de cada cuenta todavía baneada.
+- Gestión de miembros en mundos `Multiplayer`: agregar, cambiar rango, banear (registrando el historial local del mundo), desbanear y eliminar. El historial local solo es visible para `OWNER`, `ADMIN` o `DEV`, permite buscar por nickname y limpiarse con doble confirmación conservando el último registro de cada miembro todavía baneado. Los mundos `Singleplayer` no tienen historial de baneos. Un miembro baneado sigue viendo el mundo en su lista, pero al seleccionarlo se muestra un aviso con el motivo y el responsable en lugar del panel del mundo.
 - Confirmación antes de eliminar mundos, aldeanos, tradeos y miembros. Los tradeos se eliminan junto con su aldeano y todos los datos dependientes desaparecen al eliminar un mundo.
 - Alternancia entre tema claro y oscuro, con la preferencia guardada localmente.
 - Carga automática y persistencia local después de cada modificación.
@@ -55,7 +55,7 @@ La cuenta `Notch` (`maincra`) se conserva durante la migración con rango global
 
 ## Persistencia
 
-Los datos se guardan en `~/.villager-management/datos.tsv`. El archivo usa registros tipados (`U`, `M`, `R`, `A`, `T`) y codificación Base64 por campo para evitar conflictos con tabulaciones y saltos de línea. Las contraseñas se almacenan como hash PBKDF2 con sal; no se guardan en texto plano en el archivo de persistencia. Cada escritura se realiza sobre `datos.tmp` y luego se reemplaza el archivo definitivo, reduciendo el riesgo de corrupción ante interrupciones. La preferencia de tema claro/oscuro se guarda aparte en `~/.villager-management/tema.txt`.
+Los datos se guardan en `~/.villager-management/datos.tsv`. El archivo usa registros tipados (`U`, `M`, `R`, `A`, `T`, `BG`, `BL`) y codificación Base64 por campo para evitar conflictos con tabulaciones y saltos de línea. Los registros `BG` conservan el historial global de baneos de cuentas (usuario, responsable y motivo) y los registros `BL` el historial local de baneos por mundo. Las contraseñas se almacenan como hash PBKDF2 con sal; no se guardan en texto plano en el archivo de persistencia. Cada escritura se realiza sobre `datos.tmp` y luego se reemplaza el archivo definitivo, reduciendo el riesgo de corrupción ante interrupciones. La preferencia de tema claro/oscuro se guarda aparte en `~/.villager-management/tema.txt`.
 
 ## Estructura
 

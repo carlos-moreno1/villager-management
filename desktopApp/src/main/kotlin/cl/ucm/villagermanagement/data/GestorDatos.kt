@@ -1,6 +1,7 @@
 package cl.ucm.villagermanagement.data
 
 import cl.ucm.villagermanagement.models.MundoFactory
+import cl.ucm.villagermanagement.models.user.RegistroBaneo
 import cl.ucm.villagermanagement.models.user.Usuario
 import cl.ucm.villagermanagement.models.villager.Aldeano
 import cl.ucm.villagermanagement.models.villager.Trade
@@ -22,7 +23,8 @@ data class AldeanoRegistro(
 /** Mundo y todos los datos que dependen de él. */
 data class MundoRegistro(
     val id: Int, val nombre: String?, val ip: String, val tipo: String, val propietario: String,
-    val aldeanos: List<AldeanoRegistro>, val miembros: Map<String, String> = emptyMap()
+    val aldeanos: List<AldeanoRegistro>, val miembros: Map<String, String> = emptyMap(),
+    val historialBaneos: List<RegistroBaneo> = emptyList()
 )
 /** Participación de un usuario en un mundo específico junto a su rango local. */
 data class MembresiaMundo(
@@ -31,6 +33,13 @@ data class MembresiaMundo(
     val tipo: String,
     val rango: String
 )
+
+/** Resultado de un intento de autenticación, diferenciando credenciales inválidas de cuentas baneadas. */
+sealed interface ResultadoLogin {
+    data class Exito(val usuario: UsuarioRegistro) : ResultadoLogin
+    data class Baneado(val motivo: String?) : ResultadoLogin
+    data object CredencialesInvalidas : ResultadoLogin
+}
 
 /** Listener del patrón Observer para notificar cambios a la interfaz. */
 fun interface CambioListener { fun alCambiar() }
@@ -42,6 +51,7 @@ fun interface CambioListener { fun alCambiar() }
 class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
     private val usuarios = mutableListOf<UsuarioRegistro>()
     private val mundos = mutableListOf<MundoRegistro>()
+    private val historialBaneosGlobal = mutableListOf<RegistroBaneo>()
     private val listeners = mutableListOf<CambioListener>()
     private var siguienteMundoId = 1
     private var siguienteAldeanoId = 1
@@ -58,6 +68,57 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
     fun listar(): List<MundoRegistro> = mundos.toList()
     /** Devuelve una copia de las cuentas registradas. */
     fun listarUsuarios(): List<UsuarioRegistro> = usuarios.toList()
+
+    /** Devuelve una copia del historial global de baneos de cuentas aplicados desde `Settings`. */
+    fun historialBaneosGlobal(): List<RegistroBaneo> = historialBaneosGlobal.toList()
+
+    /** Devuelve una copia del historial de baneos locales de un mundo Multiplayer. */
+    fun historialBaneosDeMundo(mundoId: Int): List<RegistroBaneo> =
+        mundos.firstOrNull { it.id == mundoId && it.tipo == "Multiplayer" }?.historialBaneos.orEmpty()
+
+    /**
+     * Limpia el historial global conservando únicamente el último registro de cada
+     * cuenta que sigue baneada. No modifica el estado de baneo de las cuentas.
+     */
+    fun limpiarHistorialBaneosGlobal() {
+        val activos = usuarios.filter { it.baneado }.map { it.nickname.lowercase() }.toSet()
+        val conservados = conservarUltimoPorUsuario(historialBaneosGlobal, activos)
+        if (conservados == historialBaneosGlobal) return
+        historialBaneosGlobal.clear()
+        historialBaneosGlobal.addAll(conservados)
+        guardarYNotificar()
+    }
+
+    /**
+     * Limpia el historial local de un mundo conservando únicamente el último registro
+     * de cada miembro que sigue baneado. No modifica las membresías.
+     */
+    fun limpiarHistorialBaneosDeMundo(mundoId: Int) {
+        val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
+        val mundo = mundos[i]
+        require(mundo.tipo == "Multiplayer") { "Solo los mundos Multiplayer tienen historial de baneos." }
+        val activos = mundo.miembros.filterValues { it == "BANEADO" }.keys.map { it.lowercase() }.toSet()
+        val conservados = conservarUltimoPorUsuario(mundo.historialBaneos, activos)
+        if (conservados == mundo.historialBaneos) return
+        mundos[i] = mundo.copy(historialBaneos = conservados)
+        guardarYNotificar()
+    }
+
+    /** Conserva el último registro de cada usuario activo, descartando el resto. */
+    private fun conservarUltimoPorUsuario(
+        registros: List<RegistroBaneo>,
+        activos: Set<String>
+    ): List<RegistroBaneo> {
+        val ultimos = LinkedHashMap<String, RegistroBaneo>()
+        registros.forEach { registro ->
+            val clave = registro.usuarioBaneado.lowercase()
+            if (clave in activos) {
+                ultimos.remove(clave)
+                ultimos[clave] = registro
+            }
+        }
+        return ultimos.values.toList()
+    }
 
     /**
      * Obtiene todos los mundos (`Singleplayer` y `Multiplayer`) donde participa un usuario
@@ -95,12 +156,35 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
         it.nickname == nickname.trim() && verificarPassword(password, it.passwordHash) && !it.baneado
     }
 
-    /** Bloquea el inicio de sesión global de una cuenta estándar. */
-    fun banear(nickname: String) {
+    /**
+     * Autentica una cuenta distinguiendo entre credenciales inválidas y una cuenta baneada.
+     * El motivo solo se revela cuando la contraseña es correcta.
+     */
+    fun autenticar(nickname: String, password: String): ResultadoLogin {
+        val usuario = usuarios.firstOrNull {
+            it.nickname == nickname.trim() && verificarPassword(password, it.passwordHash)
+        } ?: return ResultadoLogin.CredencialesInvalidas
+
+        if (!usuario.baneado) return ResultadoLogin.Exito(usuario)
+
+        val ultimoBaneo = historialBaneosGlobal.lastOrNull {
+            it.usuarioBaneado.equals(usuario.nickname, true)
+        }
+        return ResultadoLogin.Baneado(ultimoBaneo?.motivo)
+    }
+
+    /**
+     * Bloquea el inicio de sesión global de una cuenta estándar y registra la sanción
+     * en el historial global con el responsable y el motivo indicados.
+     */
+    fun banear(nickname: String, responsable: String, motivo: String = "") {
         val i = usuarios.indexOfFirst { it.nickname.equals(nickname, true) }
         require(i >= 0) { "No existe ese usuario." }
         require(usuarios[i].rango != "DEV") { "No se puede banear a una cuenta Dev." }
-        usuarios[i] = usuarios[i].copy(baneado = true)
+        if (!usuarios[i].baneado) {
+            usuarios[i] = usuarios[i].copy(baneado = true)
+            historialBaneosGlobal.add(RegistroBaneo(usuarios[i].nickname, normalizarResponsable(responsable), normalizarMotivo(motivo)))
+        }
         guardarYNotificar()
     }
 
@@ -138,7 +222,14 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
             ?: error("No se encontró la cuenta propietaria del mundo.")
         val mundoDominio = MundoFactory.crear(tipo, nombre, ipFinal, Usuario(cuentaPropietaria.nickname, cuentaPropietaria.passwordHash))
         val miembros = if (tipo == "Singleplayer") mapOf(anterior.propietario to "OWNER") else anterior.miembros
-        mundos[i] = anterior.copy(nombre = mundoDominio.nombre, ip = mundoDominio.ip, tipo = tipo, miembros = miembros)
+        val historialBaneos = if (tipo == "Singleplayer") emptyList() else anterior.historialBaneos
+        mundos[i] = anterior.copy(
+            nombre = mundoDominio.nombre,
+            ip = mundoDominio.ip,
+            tipo = tipo,
+            miembros = miembros,
+            historialBaneos = historialBaneos
+        )
         guardarYNotificar()
     }
 
@@ -168,14 +259,23 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
         guardarYNotificar()
     }
 
-    /** Banea a un usuario únicamente dentro del mundo seleccionado. */
-    fun banearMiembro(mundoId: Int, nickname: String) {
+    /**
+     * Banea a un usuario únicamente dentro del mundo seleccionado y guarda la sanción
+     * en el historial local de ese mundo.
+     */
+    fun banearMiembro(mundoId: Int, nickname: String, responsable: String, motivo: String = "") {
         val i = mundos.indexOfFirst { it.id == mundoId }; require(i >= 0) { "No se encontró el mundo." }
         val mundo = mundos[i]
+        require(mundo.tipo == "Multiplayer") { "Solo los mundos Multiplayer admiten baneos de miembros." }
         require(!mundo.propietario.equals(nickname, true)) { "No se puede banear al propietario." }
         require(mundo.miembros.keys.any { it.equals(nickname, true) }) { "El usuario no pertenece al mundo." }
         val clave = mundo.miembros.keys.first { it.equals(nickname, true) }
-        mundos[i] = mundo.copy(miembros = mundo.miembros + (clave to "BANEADO"))
+        require(mundo.miembros[clave] != "BANEADO") { "El usuario ya está baneado en este mundo." }
+        val registro = RegistroBaneo(clave, normalizarResponsable(responsable), normalizarMotivo(motivo))
+        mundos[i] = mundo.copy(
+            miembros = mundo.miembros + (clave to "BANEADO"),
+            historialBaneos = mundo.historialBaneos + registro
+        )
         guardarYNotificar()
     }
 
@@ -311,6 +411,14 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
         } catch (_: Exception) { false }
     }
 
+    /** Normaliza el motivo de una sanción para respetar las validaciones del dominio. */
+    private fun normalizarMotivo(motivo: String): String =
+        motivo.trim().ifBlank { "Sin motivo especificado" }
+
+    /** Normaliza el responsable de una sanción para respetar las validaciones del dominio. */
+    private fun normalizarResponsable(responsable: String): String =
+        responsable.trim().ifBlank { "Sistema" }
+
     private fun guardarYNotificar() {
         try {
             guardar()
@@ -324,9 +432,17 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
     private fun guardar() {
         val filas = mutableListOf<List<String>>()
         usuarios.forEach { filas.add(listOf("U", it.nickname, it.passwordHash, it.rango, it.baneado.toString())) }
+        historialBaneosGlobal.forEach { r ->
+            filas.add(listOf("BG", r.usuarioBaneado, r.responsable, r.motivo))
+        }
         mundos.forEach { m ->
             filas.add(listOf("M", m.id.toString(), m.nombre.orEmpty(), m.ip, m.tipo, m.propietario))
             m.miembros.forEach { (nick, rango) -> filas.add(listOf("R", m.id.toString(), nick, rango)) }
+            if (m.tipo == "Multiplayer") {
+                m.historialBaneos.forEach { r ->
+                    filas.add(listOf("BL", m.id.toString(), r.usuarioBaneado, r.responsable, r.motivo))
+                }
+            }
             m.aldeanos.forEach { a ->
                 filas.add(listOf("A", m.id.toString(), a.id.toString(), a.nombre, a.profesion, a.x.toString(), a.y.toString(), a.z.toString()))
                 a.trades.forEach { t -> filas.add(listOf("T", m.id.toString(), a.id.toString(), t.itemPago, t.cantidadPago.toString(), t.itemVenta, t.cantidadVenta.toString())) }
@@ -343,6 +459,7 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
             ?.bufferedReader()?.use { it.readLines() }.orEmpty()
 
         usuarios.clear()
+        historialBaneosGlobal.clear()
         // Cuenta global de desarrollador heredada con rango DEV; en los mundos usa rangos locales.
         usuarios.add(UsuarioRegistro("Notch", hashPassword("maincra"), "DEV"))
         val rangosImportados = mutableMapOf("Notch" to "ADMIN")
@@ -418,18 +535,32 @@ class GestorDatos(private val archivos: ArchivoFacade = ArchivoFacade()) {
                     UsuarioRegistro(nick, it[2], rangoNormalizado, it[4].toBoolean())
                 }
             )
+            historialBaneosGlobal.clear()
+            historialBaneosGlobal.addAll(
+                rows.filter { it.firstOrNull() == "BG" }.map {
+                    RegistroBaneo(it[1], it[2], it[3])
+                }
+            )
             val worlds = rows.filter { it.firstOrNull() == "M" }.map { MundoRegistro(it[1].toInt(), it[2].ifBlank { null }, it[3], it[4], it[5], emptyList()) }
             mundos.clear(); mundos.addAll(worlds.map { m ->
                 val members = rows.filter { it.firstOrNull() == "R" && it[1].toInt() == m.id }.associate { it[2] to it[3] }
+                val baneos = if (m.tipo == "Multiplayer") {
+                    rows.filter { it.firstOrNull() == "BL" && it[1].toInt() == m.id }.map { b ->
+                        RegistroBaneo(b[2], b[3], b[4])
+                    }
+                } else {
+                    emptyList()
+                }
                 val villagers = rows.filter { it.firstOrNull() == "A" && it[1].toInt() == m.id }.map { a ->
                     val id = a[2].toInt()
                     val trades = rows.filter { it.firstOrNull() == "T" && it[1].toInt() == m.id && it[2].toInt() == id }.map { t -> TradeRegistro(t[3], t[4].toInt(), t[5], t[6].toInt()) }
                     AldeanoRegistro(id, a[3], a[4], a[5].toInt(), a[6].toInt(), a[7].toInt(), trades)
                 }
-                m.copy(aldeanos = villagers, miembros = if (members.isEmpty()) mapOf(m.propietario to "OWNER") else members)
+                m.copy(aldeanos = villagers, miembros = if (members.isEmpty()) mapOf(m.propietario to "OWNER") else members,
+                    historialBaneos = baneos)
             })
             siguienteMundoId = (mundos.maxOfOrNull { it.id } ?: 0) + 1
             siguienteAldeanoId = (mundos.flatMap { it.aldeanos }.maxOfOrNull { it.id } ?: 0) + 1
-        } catch (e: Exception) { errorCarga = "No se pudieron cargar los datos: ${e.message}"; usuarios.clear(); mundos.clear() }
+        } catch (e: Exception) { errorCarga = "No se pudieron cargar los datos: ${e.message}"; usuarios.clear(); mundos.clear(); historialBaneosGlobal.clear() }
     }
 }

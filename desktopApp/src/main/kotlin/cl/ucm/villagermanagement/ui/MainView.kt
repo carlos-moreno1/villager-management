@@ -8,10 +8,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
@@ -64,12 +67,15 @@ internal fun MainView(
 ) {
     val esDev = cuenta.rango == "DEV"
     val todosLosMundos = remember(version) { gestor.listar() }
+    fun estaBaneadoEn(mundo: MundoRegistro): Boolean =
+        mundo.miembros.entries.any { it.key.equals(cuenta.nickname, true) && it.value == "BANEADO" }
     val mundos = todosLosMundos.filter { mundo ->
-        esDev || mundo.propietario.equals(cuenta.nickname, true) || mundo.miembros.entries.any {
-            it.key.equals(cuenta.nickname, true) && it.value != "BANEADO"
-        }
+        esDev || mundo.propietario.equals(cuenta.nickname, true) ||
+            mundo.miembros.keys.any { it.equals(cuenta.nickname, true) }
     }
-    var mundoId by remember { mutableStateOf<Int?>(mundos.firstOrNull()?.id) }
+    var mundoId by remember {
+        mutableStateOf<Int?>(mundos.firstOrNull { !estaBaneadoEn(it) }?.id ?: mundos.firstOrNull()?.id)
+    }
     var menuUsuario by remember { mutableStateOf(false) }
     var ajustes by remember { mutableStateOf(false) }
     var mundoDialog by remember { mutableStateOf(false) }
@@ -83,6 +89,9 @@ internal fun MainView(
     var queryAldeano by remember { mutableStateOf("") }
     var queryTrade by remember { mutableStateOf("") }
     var confirmar by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var miembroABanear by remember { mutableStateOf<String?>(null) }
+    var motivoBaneoMiembro by remember { mutableStateOf("") }
+    var verHistorialMundo by remember { mutableStateOf(false) }
 
     val mundo = mundos.firstOrNull { it.id == mundoId }
     // En cada mundo se mantiene su rango local; en la barra superior de Notch siempre se muestra "Dev".
@@ -169,6 +178,13 @@ internal fun MainView(
                                         "${item.aldeanos.size} aldeanos · ${item.miembros.size} usuarios",
                                         style = MaterialTheme.typography.bodySmall
                                     )
+                                    if (estaBaneadoEn(item)) {
+                                        Text(
+                                            "BANEADO",
+                                            color = MaterialTheme.colorScheme.error,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
                                     if (esDev || item.propietario.equals(cuenta.nickname, true)) Row {
                                         TextButton(
                                             shape = MaterialTheme.shapes.small,
@@ -208,6 +224,32 @@ internal fun MainView(
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text("Selecciona un mundo para administrar su contenido.")
                         }
+                    } else if (rangoEnMundo == "BANEADO") {
+                        Text(
+                            "${mundo.nombre ?: mundo.ip} · ${mundo.tipo} · BANEADO",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        val ultimoBaneo = mundo.historialBaneos.lastOrNull {
+                            it.usuarioBaneado.equals(cuenta.nickname, true)
+                        }
+                        Card(
+                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("Has sido baneado de este mundo", style = MaterialTheme.typography.titleLarge)
+                                if (ultimoBaneo != null) {
+                                    Text("Motivo: ${ultimoBaneo.motivo}")
+                                    Text("Responsable: ${ultimoBaneo.responsable}")
+                                } else {
+                                    Text("No hay un motivo registrado para este baneo.")
+                                }
+                            }
+                        }
                     } else {
                         val detalleRolMundo = if (mundo.tipo == "Singleplayer") {
                             "Creado por: ${mundo.propietario}"
@@ -219,6 +261,17 @@ internal fun MainView(
                             style = MaterialTheme.typography.titleMedium
                         )
                         if (mundo.tipo == "Multiplayer" && puedeAdministrarMundo) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Miembros", style = MaterialTheme.typography.titleSmall)
+                                TextButton(
+                                    shape = MaterialTheme.shapes.small,
+                                    onClick = { verHistorialMundo = true }
+                                ) { Text("Historial de baneos (${mundo.historialBaneos.size})") }
+                            }
                             var miembroInput by remember(mundo.id) { mutableStateOf("") }
                             var rangoInput by remember(mundo.id) { mutableStateOf("NOOB") }
                             var rangoMenuAbierto by remember(mundo.id) { mutableStateOf(false) }
@@ -296,12 +349,8 @@ internal fun MainView(
                                             TextButton(
                                                 shape = MaterialTheme.shapes.small,
                                                 onClick = {
-                                                    try {
-                                                        gestor.banearMiembro(mundo.id, miembro.key)
-                                                        error = ""
-                                                    } catch (e: Exception) {
-                                                        error = e.message ?: "Error"
-                                                    }
+                                                    motivoBaneoMiembro = ""
+                                                    miembroABanear = miembro.key
                                                 }
                                             ) { Text("Banear") }
                                             Box {
@@ -479,6 +528,137 @@ internal fun MainView(
             },
             dismissButton = {
                 TextButton(shape = MaterialTheme.shapes.small, onClick = { confirmar = null }) { Text("Cancelar") }
+            }
+        )
+    }
+    miembroABanear?.let { nickname ->
+        AlertDialog(
+            onDismissRequest = { miembroABanear = null },
+            title = { Text("Banear a $nickname") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Esta acción bloquea al usuario únicamente en el mundo seleccionado.")
+                    OutlinedTextField(
+                        motivoBaneoMiembro,
+                        { motivoBaneoMiembro = it },
+                        label = { Text("Motivo (opcional)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    shape = MaterialTheme.shapes.small,
+                    onClick = {
+                        val mundoActual = mundo
+                        if (mundoActual == null) {
+                            miembroABanear = null
+                        } else {
+                            try {
+                                gestor.banearMiembro(mundoActual.id, nickname, cuenta.nickname, motivoBaneoMiembro)
+                                error = ""
+                                miembroABanear = null
+                                motivoBaneoMiembro = ""
+                            } catch (e: Exception) {
+                                error = e.message ?: "Error"
+                            }
+                        }
+                    }
+                ) { Text("Banear") }
+            },
+            dismissButton = {
+                TextButton(shape = MaterialTheme.shapes.small, onClick = { miembroABanear = null }) { Text("Cancelar") }
+            }
+        )
+    }
+    if (verHistorialMundo && mundo != null && mundo.tipo == "Multiplayer") {
+        var filtroHistorial by remember(mundo.id) { mutableStateOf("") }
+        var pasoLimpieza by remember(mundo.id) { mutableStateOf(0) }
+        val historialFiltrado = mundo.historialBaneos
+            .filter { it.usuarioBaneado.contains(filtroHistorial.trim(), true) }
+            .asReversed()
+        AlertDialog(
+            onDismissRequest = { verHistorialMundo = false; pasoLimpieza = 0 },
+            title = {
+                Text(
+                    if (pasoLimpieza == 0) "Historial de baneos · ${mundo.nombre ?: mundo.ip}"
+                    else "Limpiar historial local"
+                )
+            },
+            text = {
+                when (pasoLimpieza) {
+                    0 -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            filtroHistorial,
+                            { filtroHistorial = it },
+                            label = { Text("Buscar por nickname") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        if (mundo.historialBaneos.isEmpty()) {
+                            Text("Este mundo no tiene baneos registrados.")
+                        } else if (historialFiltrado.isEmpty()) {
+                            Text("No hay coincidencias con \"$filtroHistorial\".")
+                        } else {
+                            Column(
+                                Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                historialFiltrado.forEach { registro ->
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                                    ) {
+                                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                            Text(registro.usuarioBaneado, style = MaterialTheme.typography.titleSmall)
+                                            Text("Responsable: ${registro.responsable}", style = MaterialTheme.typography.bodySmall)
+                                            Text("Motivo: ${registro.motivo}", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (mundo.historialBaneos.isNotEmpty() && puedeAdministrarMundo) {
+                            TextButton(
+                                shape = MaterialTheme.shapes.small,
+                                onClick = { pasoLimpieza = 1 }
+                            ) { Text("Limpiar historial (excepto baneos activos)") }
+                        }
+                    }
+                    1 -> Text("Se eliminarán los registros históricos y se conservará únicamente el último registro de cada miembro baneado. ¿Deseas continuar?")
+                    else -> Text("Última confirmación: se limpiará el historial local conservando solo los baneos activos. Esta acción no se puede deshacer.")
+                }
+            },
+            confirmButton = {
+                when (pasoLimpieza) {
+                    0 -> TextButton(
+                        shape = MaterialTheme.shapes.small,
+                        onClick = { verHistorialMundo = false }
+                    ) { Text("Cerrar") }
+                    1 -> TextButton(
+                        shape = MaterialTheme.shapes.small,
+                        onClick = { pasoLimpieza = 2 }
+                    ) { Text("Continuar") }
+                    else -> TextButton(
+                        shape = MaterialTheme.shapes.small,
+                        onClick = {
+                            try {
+                                gestor.limpiarHistorialBaneosDeMundo(mundo.id)
+                                error = ""
+                            } catch (e: Exception) {
+                                error = e.message ?: "Error"
+                            }
+                            pasoLimpieza = 0
+                            filtroHistorial = ""
+                        }
+                    ) { Text("Sí, eliminar") }
+                }
+            },
+            dismissButton = {
+                if (pasoLimpieza != 0) {
+                    TextButton(shape = MaterialTheme.shapes.small, onClick = { pasoLimpieza = 0 }) { Text("Cancelar") }
+                }
             }
         )
     }

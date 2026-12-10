@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -14,6 +15,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,6 +43,9 @@ internal fun SettingsView(
 ) {
     val usuarios = remember(version) { gestor.listarUsuarios() }
     var usuarioInspeccionado by remember { mutableStateOf<UsuarioRegistro?>(null) }
+    var usuarioABanear by remember { mutableStateOf<UsuarioRegistro?>(null) }
+    var motivoBaneo by remember { mutableStateOf("") }
+    var verHistorialGlobal by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
@@ -59,6 +64,10 @@ internal fun SettingsView(
 
         if (cuenta.rango == "DEV") {
             HorizontalDivider()
+            OutlinedButton(
+                shape = MaterialTheme.shapes.small,
+                onClick = { verHistorialGlobal = true }
+            ) { Text("Ver historial global de baneos") }
             Text("Usuarios registrados en el sistema", style = MaterialTheme.typography.titleLarge)
             usuarios.forEach { usuario ->
                 val membresias = remember(version, usuario.nickname) {
@@ -100,12 +109,16 @@ internal fun SettingsView(
                                 TextButton(
                                     shape = MaterialTheme.shapes.small,
                                     onClick = {
-                                        try {
-                                            if (usuario.baneado) gestor.desbanear(usuario.nickname)
-                                            else gestor.banear(usuario.nickname)
-                                            onError("")
-                                        } catch (e: Exception) {
-                                            onError(e.message ?: "Error")
+                                        if (usuario.baneado) {
+                                            try {
+                                                gestor.desbanear(usuario.nickname)
+                                                onError("")
+                                            } catch (e: Exception) {
+                                                onError(e.message ?: "Error")
+                                            }
+                                        } else {
+                                            motivoBaneo = ""
+                                            usuarioABanear = usuario
                                         }
                                     }
                                 ) {
@@ -159,6 +172,134 @@ internal fun SettingsView(
                     shape = MaterialTheme.shapes.small,
                     onClick = { usuarioInspeccionado = null }
                 ) { Text("Cerrar") }
+            }
+        )
+    }
+
+    usuarioABanear?.let { objetivo ->
+        AlertDialog(
+            onDismissRequest = { usuarioABanear = null },
+            title = { Text("Banear a ${objetivo.nickname}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Esta acción bloquea el inicio de sesión global de la cuenta.")
+                    OutlinedTextField(
+                        motivoBaneo,
+                        { motivoBaneo = it },
+                        label = { Text("Motivo (opcional)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    shape = MaterialTheme.shapes.small,
+                    onClick = {
+                        try {
+                            gestor.banear(objetivo.nickname, cuenta.nickname, motivoBaneo)
+                            onError("")
+                            usuarioABanear = null
+                            motivoBaneo = ""
+                        } catch (e: Exception) {
+                            onError(e.message ?: "Error")
+                        }
+                    }
+                ) { Text("Banear") }
+            },
+            dismissButton = {
+                TextButton(shape = MaterialTheme.shapes.small, onClick = { usuarioABanear = null }) { Text("Cancelar") }
+            }
+        )
+    }
+
+    if (verHistorialGlobal) {
+        var filtroHistorial by remember { mutableStateOf("") }
+        var pasoLimpieza by remember { mutableStateOf(0) }
+        val historial = remember(version) { gestor.historialBaneosGlobal() }
+        val historialFiltrado = historial
+            .filter { it.usuarioBaneado.contains(filtroHistorial.trim(), true) }
+            .asReversed()
+        AlertDialog(
+            onDismissRequest = { verHistorialGlobal = false; pasoLimpieza = 0 },
+            title = {
+                Text(
+                    if (pasoLimpieza == 0) "Historial global de baneos"
+                    else "Limpiar historial global"
+                )
+            },
+            text = {
+                when (pasoLimpieza) {
+                    0 -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            filtroHistorial,
+                            { filtroHistorial = it },
+                            label = { Text("Buscar por nickname") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        if (historial.isEmpty()) {
+                            Text("Todavía no se ha registrado ningún baneo global.")
+                        } else if (historialFiltrado.isEmpty()) {
+                            Text("No hay coincidencias con \"$filtroHistorial\".")
+                        } else {
+                            Column(
+                                Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                historialFiltrado.forEach { registro ->
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                                    ) {
+                                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                            Text(registro.usuarioBaneado, style = MaterialTheme.typography.titleSmall)
+                                            Text("Motivo: ${registro.motivo}", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (historial.isNotEmpty()) {
+                            TextButton(
+                                shape = MaterialTheme.shapes.small,
+                                onClick = { pasoLimpieza = 1 }
+                            ) { Text("Limpiar historial (excepto baneos activos)") }
+                        }
+                    }
+                    1 -> Text("Se eliminarán los registros históricos y se conservará únicamente el último registro de cada cuenta baneada. ¿Deseas continuar?")
+                    else -> Text("Última confirmación: se limpiará el historial global conservando solo los baneos activos. Esta acción no se puede deshacer.")
+                }
+            },
+            confirmButton = {
+                when (pasoLimpieza) {
+                    0 -> TextButton(
+                        shape = MaterialTheme.shapes.small,
+                        onClick = { verHistorialGlobal = false }
+                    ) { Text("Cerrar") }
+                    1 -> TextButton(
+                        shape = MaterialTheme.shapes.small,
+                        onClick = { pasoLimpieza = 2 }
+                    ) { Text("Continuar") }
+                    else -> TextButton(
+                        shape = MaterialTheme.shapes.small,
+                        onClick = {
+                            try {
+                                gestor.limpiarHistorialBaneosGlobal()
+                                onError("")
+                            } catch (e: Exception) {
+                                onError(e.message ?: "Error")
+                            }
+                            pasoLimpieza = 0
+                            filtroHistorial = ""
+                        }
+                    ) { Text("Sí, eliminar") }
+                }
+            },
+            dismissButton = {
+                if (pasoLimpieza != 0) {
+                    TextButton(shape = MaterialTheme.shapes.small, onClick = { pasoLimpieza = 0 }) { Text("Cancelar") }
+                }
             }
         )
     }
