@@ -11,18 +11,23 @@ import java.nio.file.StandardCopyOption
  * El formato TSV utiliza Base64 para evitar conflictos con separadores y saltos de línea.
  */
 class ArchivoFacade {
-    private val directorio = File(System.getProperty("user.home"), ".villager-management")
+    private val directorio = File("data")
     private val archivo = File(directorio, "datos.tsv")
 
     /** Indica si ya existe un archivo de persistencia para evitar repetir la migración inicial. */
     fun existe(): Boolean = archivo.exists()
 
-    /** Lee registros persistidos. Si el archivo no existe, devuelve una colección vacía. */
+    /**
+     * Lee registros persistidos. Si el archivo no existe, devuelve una colección vacía.
+     * Las líneas con Base64 inválido se omiten para no perder el resto de los datos.
+     */
     fun leer(): List<List<String>> {
         if (!archivo.exists()) return emptyList()
         return archivo.readLines(StandardCharsets.UTF_8)
             .filter { it.isNotBlank() }
-            .map { linea -> linea.split('\t').map { decodificar(it) } }
+            .mapNotNull { linea ->
+                runCatching { linea.split('\t').map { decodificar(it) } }.getOrNull()
+            }
     }
 
     /** Reemplaza el contenido persistido de forma consistente. */

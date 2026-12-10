@@ -30,6 +30,7 @@ internal fun MundoDialog(
     var nombre by remember(registro) { mutableStateOf(registro?.nombre ?: "") }
     var ip by remember(registro) { mutableStateOf(registro?.ip ?: "localhost") }
     var tipo by remember(registro) { mutableStateOf(registro?.tipo ?: "Singleplayer") }
+    var error by remember(registro) { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -62,12 +63,20 @@ internal fun MundoDialog(
                     label = { Text(if (tipo == "Singleplayer") "IP (opcional; localhost por defecto)" else "IP (obligatoria)") },
                     singleLine = true
                 )
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
             }
         },
         confirmButton = {
             TextButton(
                 shape = MaterialTheme.shapes.small,
-                onClick = { onSave(nombre.ifBlank { null }, if (tipo == "Singleplayer") ip.ifBlank { "localhost" } else ip, tipo) }
+                onClick = {
+                    try {
+                        onSave(nombre.ifBlank { null }, if (tipo == "Singleplayer") ip.ifBlank { "localhost" } else ip, tipo)
+                        error = ""
+                    } catch (e: Exception) {
+                        error = e.message ?: "No fue posible guardar el mundo."
+                    }
+                }
             ) { Text("Guardar") }
         },
         dismissButton = {

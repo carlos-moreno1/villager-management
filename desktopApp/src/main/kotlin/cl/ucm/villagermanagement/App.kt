@@ -16,11 +16,11 @@ import androidx.compose.ui.Modifier
 import cl.ucm.villagermanagement.data.CambioListener
 import cl.ucm.villagermanagement.data.GestorDatos
 import cl.ucm.villagermanagement.data.UsuarioRegistro
+import cl.ucm.villagermanagement.data.guardarTemaOscuro
+import cl.ucm.villagermanagement.data.leerTemaOscuro
 import cl.ucm.villagermanagement.ui.AuthView
 import cl.ucm.villagermanagement.ui.MainView
 import cl.ucm.villagermanagement.ui.formasApp
-import cl.ucm.villagermanagement.ui.guardarTemaOscuro
-import cl.ucm.villagermanagement.ui.leerTemaOscuro
 
 /**
  * Punto de composición de la aplicación. Conserva la sesión activa, el tema y

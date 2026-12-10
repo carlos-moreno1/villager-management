@@ -10,13 +10,6 @@ data class Trade(
     val itemOfrecido: String,
     val cantidadOfrecida: Int,
 ) {
-    /** Compatibilidad con código que todavía utiliza el catálogo Item. */
-    constructor(itemRequerido: Item, cantidadRequerida: Int, itemOfrecido: Item, cantidadOfrecida: Int) :
-        this(itemRequerido.name, cantidadRequerida, itemOfrecido.name, cantidadOfrecida)
-
-    constructor(itemRequerido: Item, itemOfrecido: Item) :
-        this(itemRequerido.name, 1, itemOfrecido.name, 1)
-
     init {
         require(itemRequerido.isNotBlank()) { "El objeto requerido no puede estar vacío." }
         require(itemOfrecido.isNotBlank()) { "El objeto ofrecido no puede estar vacío." }
@@ -24,6 +17,9 @@ data class Trade(
         require(cantidadOfrecida > 0) { "La cantidad ofrecida debe ser mayor que cero." }
     }
 
+    /** Constructor secundario para intercambios uno a uno. */
+    constructor(itemRequerido: String, itemOfrecido: String) : this(itemRequerido, 1, itemOfrecido, 1)
+
     override fun toString(): String =
-        "${cantidadRequerida}x $itemRequerido ➔ ${cantidadOfrecida}x $itemOfrecido"
+        "${cantidadRequerida}x$itemRequerido ➔ ${cantidadOfrecida}x$itemOfrecido"
 }

@@ -8,10 +8,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
@@ -62,13 +65,17 @@ internal fun MainView(
     onToggleTema: () -> Unit,
     onLogout: () -> Unit
 ) {
+    val esDev = cuenta.rango == "DEV"
     val todosLosMundos = remember(version) { gestor.listar() }
+    fun estaBaneadoEn(mundo: MundoRegistro): Boolean =
+        mundo.miembros.entries.any { it.key.equals(cuenta.nickname, true) && it.value == "BANEADO" }
     val mundos = todosLosMundos.filter { mundo ->
-        cuenta.rango == "ADMIN" || mundo.miembros.entries.any {
-            it.key.equals(cuenta.nickname, true) && it.value != "BANEADO"
-        }
+        esDev || mundo.propietario.equals(cuenta.nickname, true) ||
+            mundo.miembros.keys.any { it.equals(cuenta.nickname, true) }
     }
-    var mundoId by remember { mutableStateOf<Int?>(mundos.firstOrNull()?.id) }
+    var mundoId by remember {
+        mutableStateOf<Int?>(mundos.firstOrNull { !estaBaneadoEn(it) }?.id ?: mundos.firstOrNull()?.id)
+    }
     var menuUsuario by remember { mutableStateOf(false) }
     var ajustes by remember { mutableStateOf(false) }
     var mundoDialog by remember { mutableStateOf(false) }
@@ -82,11 +89,22 @@ internal fun MainView(
     var queryAldeano by remember { mutableStateOf("") }
     var queryTrade by remember { mutableStateOf("") }
     var confirmar by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var miembroABanear by remember { mutableStateOf<String?>(null) }
+    var motivoBaneoMiembro by remember { mutableStateOf("") }
+    var errorBaneoMiembro by remember { mutableStateOf("") }
+    var verHistorialMundo by remember { mutableStateOf(false) }
+
     val mundo = mundos.firstOrNull { it.id == mundoId }
-    val esAdmin = cuenta.rango == "ADMIN"
+    // En cada mundo se mantiene su rango local; en la barra superior de Notch siempre se muestra "Dev".
     val rangoEnMundo = mundo?.miembros?.entries?.firstOrNull { it.key.equals(cuenta.nickname, true) }?.value
-    val puedeAdministrar = esAdmin || rangoEnMundo == "OWNER" || rangoEnMundo == "PRO" || rangoEnMundo == "ADMIN"
-    val puedeAdministrarMundo = esAdmin || rangoEnMundo == "OWNER" || rangoEnMundo == "ADMIN"
+    val etiquetaRangoUsuario = rangoEnMundo ?: "Sin rango"
+    val etiquetaBarraSuperior = if (esDev && cuenta.nickname.equals("Notch", ignoreCase = true)) {
+        "Dev"
+    } else {
+        etiquetaRangoUsuario
+    }
+    val puedeAdministrar = esDev || rangoEnMundo == "OWNER" || rangoEnMundo == "PRO" || rangoEnMundo == "ADMIN"
+    val puedeAdministrarMundo = esDev || rangoEnMundo == "OWNER" || rangoEnMundo == "ADMIN"
 
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Row(
@@ -109,7 +127,7 @@ internal fun MainView(
                     TextButton(shape = MaterialTheme.shapes.small, onClick = { menuUsuario = true }) {
                         Icon(Icons.Default.Person, contentDescription = "Cuenta")
                         Spacer(Modifier.width(8.dp))
-                        Text("${cuenta.nickname} · ${rangoEnMundo ?: "Sin rango"}")
+                        Text("${cuenta.nickname} · $etiquetaBarraSuperior")
                     }
                     DropdownMenu(expanded = menuUsuario, onDismissRequest = { menuUsuario = false }) {
                         DropdownMenuItem(text = { Text("Settings") }, onClick = { ajustes = true; menuUsuario = false })
@@ -161,7 +179,14 @@ internal fun MainView(
                                         "${item.aldeanos.size} aldeanos · ${item.miembros.size} usuarios",
                                         style = MaterialTheme.typography.bodySmall
                                     )
-                                    if (esAdmin || item.propietario.equals(cuenta.nickname, true)) Row {
+                                    if (estaBaneadoEn(item)) {
+                                        Text(
+                                            "BANEADO",
+                                            color = MaterialTheme.colorScheme.error,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                    if (esDev || item.propietario.equals(cuenta.nickname, true)) Row {
                                         TextButton(
                                             shape = MaterialTheme.shapes.small,
                                             onClick = { mundoEdit = item; mundoDialog = true }
@@ -182,172 +207,251 @@ internal fun MainView(
                     }
                 }
                 VerticalDivider()
-                Column(Modifier.weight(0.62f).fillMaxHeight()) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Aldeanos", style = MaterialTheme.typography.titleLarge)
-                        if (puedeAdministrar && mundo != null) {
-                            Button(
-                                onClick = { aldeanoEdit = null; aldeanoDialog = true },
-                                shape = MaterialTheme.shapes.small
-                            ) { Text("+ Aldeano") }
-                        }
-                    }
+                Column(
+                    Modifier.weight(0.62f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     if (mundo == null) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text("Selecciona un mundo para administrar su contenido.")
                         }
-                    } else {
+                    } else if (rangoEnMundo == "BANEADO") {
                         Text(
-                            "${mundo.nombre ?: mundo.ip} · ${mundo.tipo} · Tu rango: ${rangoEnMundo ?: "Sin rango"}",
-                            style = MaterialTheme.typography.titleMedium
+                            "${mundo.nombre ?: mundo.ip} · ${mundo.tipo} · BANEADO",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.error
                         )
-                        if (mundo.tipo == "Multiplayer" && puedeAdministrarMundo) {
-                            var miembroInput by remember(mundo.id) { mutableStateOf("") }
-                            var rangoInput by remember(mundo.id) { mutableStateOf("NOOB") }
-                            var rangoMenuAbierto by remember(mundo.id) { mutableStateOf(false) }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        val ultimoBaneo = mundo.historialBaneos.lastOrNull {
+                            it.usuarioBaneado.equals(cuenta.nickname, true)
+                        }
+                        Card(
+                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                OutlinedTextField(
-                                    miembroInput,
-                                    { miembroInput = it },
-                                    label = { Text("Agregar usuario") },
-                                    modifier = Modifier.weight(1f),
-                                    singleLine = true
-                                )
-                                ExposedDropdownMenuBox(
-                                    expanded = rangoMenuAbierto,
-                                    onExpandedChange = { rangoMenuAbierto = it },
-                                    modifier = Modifier.width(130.dp)
-                                ) {
-                                    OutlinedTextField(
-                                        value = rangoInput,
-                                        onValueChange = {},
-                                        readOnly = true,
-                                        label = { Text("Rango") },
-                                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = rangoMenuAbierto) },
-                                        modifier = Modifier.fillMaxWidth()
-                                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                                    )
-                                    ExposedDropdownMenu(
-                                        expanded = rangoMenuAbierto,
-                                        onDismissRequest = { rangoMenuAbierto = false }
-                                    ) {
-                                        listOf("NOOB", "PRO", "ADMIN").forEach { rango ->
-                                            DropdownMenuItem(
-                                                text = { Text(rango) },
-                                                onClick = { rangoInput = rango; rangoMenuAbierto = false }
-                                            )
-                                        }
-                                    }
+                                Text("Has sido baneado de este mundo", style = MaterialTheme.typography.titleLarge)
+                                if (ultimoBaneo != null) {
+                                    Text("Motivo: ${ultimoBaneo.motivo}")
+                                    Text("Responsable: ${ultimoBaneo.responsable}")
+                                } else {
+                                    Text("No hay un motivo registrado para este baneo.")
                                 }
-                                Button(
-                                    onClick = {
-                                        try {
-                                            gestor.agregarMiembro(mundo.id, miembroInput, rangoInput.uppercase())
-                                            miembroInput = ""
-                                            error = ""
-                                        } catch (e: Exception) {
-                                            error = e.message ?: "No se pudo agregar el usuario."
-                                        }
-                                    },
-                                    shape = MaterialTheme.shapes.small
-                                ) { Text("Agregar") }
                             }
-                            mundo.miembros.entries.forEach { miembro ->
+                        }
+                    } else {
+                        val detalleRolMundo = if (mundo.tipo == "Singleplayer") {
+                            "Creado por: ${mundo.propietario}"
+                        } else {
+                            "Tu rango: $etiquetaRangoUsuario"
+                        }
+                        Card(
+                            Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 Row(
                                     Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text("${miembro.key} · ${miembro.value}", style = MaterialTheme.typography.bodySmall)
-                                    if (puedeAdministrarMundo && !miembro.key.equals(mundo.propietario, true)) {
-                                        if (miembro.value == "BANEADO") {
-                                            TextButton(
-                                                shape = MaterialTheme.shapes.small,
-                                                onClick = {
-                                                    try {
-                                                        gestor.desbanearMiembro(mundo.id, miembro.key)
-                                                        error = ""
-                                                    } catch (e: Exception) {
-                                                        error = e.message ?: "Error"
-                                                    }
-                                                }
-                                            ) { Text("Desbanear") }
-                                        } else {
-                                            TextButton(
-                                                shape = MaterialTheme.shapes.small,
-                                                onClick = {
-                                                    try {
-                                                        gestor.banearMiembro(mundo.id, miembro.key)
-                                                        error = ""
-                                                    } catch (e: Exception) {
-                                                        error = e.message ?: "Error"
-                                                    }
-                                                }
-                                            ) { Text("Banear") }
-                                            Box {
-                                                var menuRango by remember(mundo.id, miembro.key) { mutableStateOf(false) }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            mundo.nombre ?: mundo.ip,
+                                            style = MaterialTheme.typography.titleLarge
+                                        )
+                                        Text(
+                                            "${mundo.tipo} · $detalleRolMundo",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (puedeAdministrar) {
+                                        Button(
+                                            onClick = { aldeanoEdit = null; aldeanoDialog = true },
+                                            shape = MaterialTheme.shapes.small
+                                        ) { Text("+ Aldeano") }
+                                    }
+                                }
+                                Text(
+                                    "${mundo.aldeanos.size} aldeanos · ${mundo.miembros.size} miembros",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        if (mundo.tipo == "Multiplayer" && puedeAdministrarMundo) {
+                            var mostrarMiembros by remember(mundo.id) { mutableStateOf(false) }
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                TextButton(
+                                    shape = MaterialTheme.shapes.small,
+                                    onClick = { mostrarMiembros = !mostrarMiembros }
+                                ) {
+                                    Text(
+                                        if (mostrarMiembros) "Ocultar miembros (${mundo.miembros.size})"
+                                        else "Gestionar miembros (${mundo.miembros.size})"
+                                    )
+                                }
+                                TextButton(
+                                    shape = MaterialTheme.shapes.small,
+                                    onClick = { verHistorialMundo = true }
+                                ) { Text("Historial de baneos (${mundo.historialBaneos.size})") }
+                            }
+                            if (mostrarMiembros) {
+                                var miembroInput by remember(mundo.id) { mutableStateOf("") }
+                                var rangoInput by remember(mundo.id) { mutableStateOf("NOOB") }
+                                var rangoMenuAbierto by remember(mundo.id) { mutableStateOf(false) }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        miembroInput,
+                                        { miembroInput = it },
+                                        label = { Text("Agregar usuario") },
+                                        modifier = Modifier.weight(1f),
+                                        singleLine = true
+                                    )
+                                    ExposedDropdownMenuBox(
+                                        expanded = rangoMenuAbierto,
+                                        onExpandedChange = { rangoMenuAbierto = it },
+                                        modifier = Modifier.width(130.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = rangoInput,
+                                            onValueChange = {},
+                                            readOnly = true,
+                                            label = { Text("Rango") },
+                                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = rangoMenuAbierto) },
+                                            modifier = Modifier.fillMaxWidth()
+                                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                                        )
+                                        ExposedDropdownMenu(
+                                            expanded = rangoMenuAbierto,
+                                            onDismissRequest = { rangoMenuAbierto = false }
+                                        ) {
+                                            listOf("NOOB", "PRO", "ADMIN").forEach { rango ->
+                                                DropdownMenuItem(
+                                                    text = { Text(rango) },
+                                                    onClick = { rangoInput = rango; rangoMenuAbierto = false }
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Button(
+                                        onClick = {
+                                            try {
+                                                gestor.agregarMiembro(mundo.id, miembroInput, rangoInput.uppercase())
+                                                miembroInput = ""
+                                                error = ""
+                                            } catch (e: Exception) {
+                                                error = e.message ?: "No se pudo agregar el usuario."
+                                            }
+                                        },
+                                        shape = MaterialTheme.shapes.small
+                                    ) { Text("Agregar") }
+                                }
+                                mundo.miembros.entries.forEach { miembro ->
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text("${miembro.key} · ${miembro.value}", style = MaterialTheme.typography.bodySmall)
+                                        if (puedeAdministrarMundo && !miembro.key.equals(mundo.propietario, true)) {
+                                            if (miembro.value == "BANEADO") {
                                                 TextButton(
                                                     shape = MaterialTheme.shapes.small,
-                                                    onClick = { menuRango = true }
-                                                ) { Text("Cambiar rango") }
-                                                DropdownMenu(
-                                                    expanded = menuRango,
-                                                    onDismissRequest = { menuRango = false }
-                                                ) {
-                                                    listOf("NOOB", "PRO", "ADMIN").forEach { rango ->
-                                                        DropdownMenuItem(
-                                                            text = { Text(if (rango == miembro.value) "$rango (actual)" else rango) },
-                                                            enabled = rango != miembro.value,
-                                                            onClick = {
-                                                                menuRango = false
-                                                                try {
-                                                                    gestor.cambiarRangoMiembro(mundo.id, miembro.key, rango)
-                                                                    error = ""
-                                                                } catch (e: Exception) {
-                                                                    error = e.message ?: "Error"
+                                                    onClick = {
+                                                        try {
+                                                            gestor.desbanearMiembro(mundo.id, miembro.key)
+                                                            error = ""
+                                                        } catch (e: Exception) {
+                                                            error = e.message ?: "Error"
+                                                        }
+                                                    }
+                                                ) { Text("Desbanear") }
+                                            } else {
+                                                TextButton(
+                                                    shape = MaterialTheme.shapes.small,
+                                                    onClick = {
+                                                        motivoBaneoMiembro = ""
+                                                        errorBaneoMiembro = ""
+                                                        miembroABanear = miembro.key
+                                                    }
+                                                ) { Text("Banear") }
+                                                Box {
+                                                    var menuRango by remember(mundo.id, miembro.key) { mutableStateOf(false) }
+                                                    TextButton(
+                                                        shape = MaterialTheme.shapes.small,
+                                                        onClick = { menuRango = true }
+                                                    ) { Text("Cambiar rango") }
+                                                    DropdownMenu(
+                                                        expanded = menuRango,
+                                                        onDismissRequest = { menuRango = false }
+                                                    ) {
+                                                        listOf("NOOB", "PRO", "ADMIN").forEach { rango ->
+                                                            DropdownMenuItem(
+                                                                text = { Text(if (rango == miembro.value) "$rango (actual)" else rango) },
+                                                                enabled = rango != miembro.value,
+                                                                onClick = {
+                                                                    menuRango = false
+                                                                    try {
+                                                                        gestor.cambiarRangoMiembro(mundo.id, miembro.key, rango)
+                                                                        error = ""
+                                                                    } catch (e: Exception) {
+                                                                        error = e.message ?: "Error"
+                                                                    }
                                                                 }
-                                                            }
-                                                        )
+                                                            )
+                                                        }
                                                     }
                                                 }
+                                                TextButton(
+                                                    shape = MaterialTheme.shapes.small,
+                                                    onClick = { confirmar = { gestor.eliminarMiembro(mundo.id, miembro.key) } }
+                                                ) { Text("Quitar") }
                                             }
-                                            TextButton(
-                                                shape = MaterialTheme.shapes.small,
-                                                onClick = { confirmar = { gestor.eliminarMiembro(mundo.id, miembro.key) } }
-                                            ) { Text("Quitar") }
                                         }
                                     }
                                 }
                             }
                         }
-                        OutlinedTextField(
-                            queryAldeano,
-                            { queryAldeano = it },
-                            label = { Text("Buscar aldeano por nombre o profesión") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
-                        )
-                        OutlinedTextField(
-                            queryTrade,
-                            { queryTrade = it },
-                            label = { Text("Buscar tradeo por objeto") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
-                        )
+                        HorizontalDivider()
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                queryAldeano,
+                                { queryAldeano = it },
+                                label = { Text("Buscar aldeano por nombre o profesión") },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true
+                            )
+                            OutlinedTextField(
+                                queryTrade,
+                                { queryTrade = it },
+                                label = { Text("Buscar tradeo por objeto") },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true
+                            )
+                        }
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                             items(
                                 mundo.aldeanos.filter { a ->
-                                    a.nombre.contains(queryAldeano, true) || a.profesion.contains(queryAldeano, true) ||
-                                        (queryTrade.isNotBlank() && a.trades.any {
-                                            it.itemPago.contains(queryTrade, true) || it.itemVenta.contains(queryTrade, true)
-                                        })
+                                    val coincideTexto = queryAldeano.isBlank() ||
+                                            a.nombre.contains(queryAldeano, true) ||
+                                            profesionCoincide(a.profesion, queryAldeano)
+                                    val coincideTrade = queryTrade.isBlank() || a.trades.any {
+                                        it.itemPago.contains(queryTrade, true) || it.itemVenta.contains(queryTrade, true)
+                                    }
+                                    coincideTexto && coincideTrade
                                 },
                                 key = { it.id }
                             ) { a ->
@@ -399,28 +503,20 @@ internal fun MainView(
     }
 
     if (mundoDialog) MundoDialog(mundoEdit, onDismiss = { mundoDialog = false }, onSave = { nombre, ip, tipo ->
-        try {
-            if (mundoEdit == null) {
-                val creado = gestor.crearMundo(nombre, ip, tipo, cuenta.nickname)
-                mundoId = creado.id
-            } else {
-                gestor.actualizarMundo(mundoEdit!!.id, nombre, ip, tipo)
-            }
-            error = ""
-            mundoDialog = false
-        } catch (e: Exception) {
-            error = e.message ?: "No fue posible guardar el mundo."
+        if (mundoEdit == null) {
+            val creado = gestor.crearMundo(nombre, ip, tipo, cuenta.nickname)
+            mundoId = creado.id
+        } else {
+            gestor.actualizarMundo(mundoEdit!!.id, nombre, ip, tipo)
         }
+        error = ""
+        mundoDialog = false
     })
     if (aldeanoDialog && mundo != null) AldeanoDialog(aldeanoEdit, onDismiss = { aldeanoDialog = false }, onSave = { nombre, profesion, x, y, z ->
-        try {
-            if (aldeanoEdit == null) gestor.agregarAldeano(mundo.id, nombre, profesion, x, y, z)
-            else gestor.actualizarAldeano(mundo.id, aldeanoEdit!!.id, nombre, profesion, x, y, z)
-            error = ""
-            aldeanoDialog = false
-        } catch (e: Exception) {
-            error = e.message ?: "No fue posible guardar el aldeano."
-        }
+        if (aldeanoEdit == null) gestor.agregarAldeano(mundo.id, nombre, profesion, x, y, z)
+        else gestor.actualizarAldeano(mundo.id, aldeanoEdit!!.id, nombre, profesion, x, y, z)
+        error = ""
+        aldeanoDialog = false
     })
     val aldeanoTradeActual = mundo?.aldeanos?.firstOrNull { it.id == aldeanoTrade?.id }
     if (tradeDialog && aldeanoTradeActual != null) TradeDialog(
@@ -428,22 +524,14 @@ internal fun MainView(
         puedeAdministrar,
         onDismiss = { tradeDialog = false },
         onAdd = { pago, cp, venta, cv ->
-            try {
-                gestor.agregarTrade(mundo!!.id, aldeanoTradeActual.id, pago, cp, venta, cv)
-                error = ""
-            } catch (e: Exception) {
-                error = e.message ?: "No se pudo agregar el tradeo."
-            }
+            gestor.agregarTrade(mundo.id, aldeanoTradeActual.id, pago, cp, venta, cv)
+            error = ""
         },
         onUpdate = { indice, pago, cp, venta, cv ->
-            try {
-                gestor.actualizarTrade(mundo!!.id, aldeanoTradeActual.id, indice, pago, cp, venta, cv)
-                error = ""
-            } catch (e: Exception) {
-                error = e.message ?: "No se pudo actualizar el tradeo."
-            }
+            gestor.actualizarTrade(mundo.id, aldeanoTradeActual.id, indice, pago, cp, venta, cv)
+            error = ""
         },
-        onDelete = { index -> confirmar = { gestor.eliminarTrade(mundo!!.id, aldeanoTradeActual.id, index) } }
+        onDelete = { index -> confirmar = { gestor.eliminarTrade(mundo.id, aldeanoTradeActual.id, index) } }
     )
     confirmar?.let { accion ->
         AlertDialog(
@@ -466,6 +554,146 @@ internal fun MainView(
             },
             dismissButton = {
                 TextButton(shape = MaterialTheme.shapes.small, onClick = { confirmar = null }) { Text("Cancelar") }
+            }
+        )
+    }
+    miembroABanear?.let { nickname ->
+        AlertDialog(
+            onDismissRequest = { miembroABanear = null; errorBaneoMiembro = "" },
+            title = { Text("Banear a $nickname") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Esta acción bloquea al usuario únicamente en el mundo seleccionado.")
+                    OutlinedTextField(
+                        motivoBaneoMiembro,
+                        { motivoBaneoMiembro = it },
+                        label = { Text("Motivo (opcional)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    if (errorBaneoMiembro.isNotBlank()) {
+                        Text(errorBaneoMiembro, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    shape = MaterialTheme.shapes.small,
+                    onClick = {
+                        val mundoActual = mundo
+                        if (mundoActual == null) {
+                            miembroABanear = null
+                        } else {
+                            try {
+                                gestor.banearMiembro(mundoActual.id, nickname, cuenta.nickname, motivoBaneoMiembro)
+                                error = ""
+                                miembroABanear = null
+                                motivoBaneoMiembro = ""
+                                errorBaneoMiembro = ""
+                            } catch (e: Exception) {
+                                errorBaneoMiembro = e.message ?: "No fue posible banear al miembro."
+                            }
+                        }
+                    }
+                ) { Text("Banear") }
+            },
+            dismissButton = {
+                TextButton(shape = MaterialTheme.shapes.small, onClick = { miembroABanear = null; errorBaneoMiembro = "" }) { Text("Cancelar") }
+            }
+        )
+    }
+    if (verHistorialMundo && mundo != null && mundo.tipo == "Multiplayer") {
+        var filtroHistorial by remember(mundo.id) { mutableStateOf("") }
+        var pasoLimpieza by remember(mundo.id) { mutableStateOf(0) }
+        var errorHistorial by remember(mundo.id) { mutableStateOf("") }
+        val historialFiltrado = mundo.historialBaneos
+            .filter { it.usuarioBaneado.contains(filtroHistorial.trim(), true) }
+            .asReversed()
+        AlertDialog(
+            onDismissRequest = { verHistorialMundo = false; pasoLimpieza = 0; errorHistorial = "" },
+            title = {
+                Text(
+                    if (pasoLimpieza == 0) "Historial de baneos · ${mundo.nombre ?: mundo.ip}"
+                    else "Limpiar historial local"
+                )
+            },
+            text = {
+                when (pasoLimpieza) {
+                    0 -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            filtroHistorial,
+                            { filtroHistorial = it },
+                            label = { Text("Buscar por nickname") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        if (mundo.historialBaneos.isEmpty()) {
+                            Text("Este mundo no tiene baneos registrados.")
+                        } else if (historialFiltrado.isEmpty()) {
+                            Text("No hay coincidencias con \"$filtroHistorial\".")
+                        } else {
+                            Column(
+                                Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                historialFiltrado.forEach { registro ->
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                                    ) {
+                                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                            Text(registro.usuarioBaneado, style = MaterialTheme.typography.titleSmall)
+                                            Text("Responsable: ${registro.responsable}", style = MaterialTheme.typography.bodySmall)
+                                            Text("Motivo: ${registro.motivo}", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (errorHistorial.isNotBlank()) {
+                            Text(errorHistorial, color = MaterialTheme.colorScheme.error)
+                        }
+                        if (mundo.historialBaneos.isNotEmpty() && puedeAdministrarMundo) {
+                            TextButton(
+                                shape = MaterialTheme.shapes.small,
+                                onClick = { pasoLimpieza = 1; errorHistorial = "" }
+                            ) { Text("Limpiar historial (excepto baneos activos)") }
+                        }
+                    }
+                    1 -> Text("Se eliminarán los registros históricos y se conservará únicamente el último registro de cada miembro baneado. ¿Deseas continuar?")
+                    else -> Text("Última confirmación: se limpiará el historial local conservando solo los baneos activos. Esta acción no se puede deshacer.")
+                }
+            },
+            confirmButton = {
+                when (pasoLimpieza) {
+                    0 -> TextButton(
+                        shape = MaterialTheme.shapes.small,
+                        onClick = { verHistorialMundo = false }
+                    ) { Text("Cerrar") }
+                    1 -> TextButton(
+                        shape = MaterialTheme.shapes.small,
+                        onClick = { pasoLimpieza = 2 }
+                    ) { Text("Continuar") }
+                    else -> TextButton(
+                        shape = MaterialTheme.shapes.small,
+                        onClick = {
+                            try {
+                                gestor.limpiarHistorialBaneosDeMundo(mundo.id)
+                                error = ""
+                                errorHistorial = ""
+                            } catch (e: Exception) {
+                                errorHistorial = e.message ?: "No fue posible limpiar el historial."
+                            }
+                            pasoLimpieza = 0
+                            filtroHistorial = ""
+                        }
+                    ) { Text("Sí, eliminar") }
+                }
+            },
+            dismissButton = {
+                if (pasoLimpieza != 0) {
+                    TextButton(shape = MaterialTheme.shapes.small, onClick = { pasoLimpieza = 0 }) { Text("Cancelar") }
+                }
             }
         )
     }

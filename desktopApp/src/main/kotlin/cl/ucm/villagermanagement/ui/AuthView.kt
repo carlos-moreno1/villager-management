@@ -31,6 +31,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import cl.ucm.villagermanagement.data.GestorDatos
+import cl.ucm.villagermanagement.data.ResultadoLogin
 import cl.ucm.villagermanagement.data.UsuarioRegistro
 
 /**
@@ -92,8 +93,22 @@ internal fun AuthView(
                 Button(
                     onClick = {
                         try {
-                            val user = if (registro) gestor.registrar(nickname, password) else gestor.login(nickname, password)
-                                ?: throw IllegalArgumentException("Usuario, contraseña incorrectos o cuenta baneada.")
+                            val user = if (registro) {
+                                gestor.registrar(nickname, password)
+                            } else {
+                                when (val resultado = gestor.autenticar(nickname, password)) {
+                                    is ResultadoLogin.Exito -> resultado.usuario
+                                    is ResultadoLogin.Baneado -> throw IllegalArgumentException(
+                                        buildString {
+                                            append("Tu cuenta está baneada. ")
+                                            if (!resultado.motivo.isNullOrBlank()) append("Motivo: ${resultado.motivo}.")
+                                            else append("No hay un motivo registrado para este baneo.")
+                                        }
+                                    )
+                                    ResultadoLogin.CredencialesInvalidas ->
+                                        throw IllegalArgumentException("Usuario o contraseña incorrectos.")
+                                }
+                            }
                             onLogin(user)
                             mensajeError = ""
                         } catch (e: Exception) {
@@ -111,7 +126,7 @@ internal fun AuthView(
                     Text(if (registro) "Ya tengo una cuenta" else "Crear una cuenta")
                 }
                 Text(
-                    "La primera cuenta registrada obtiene permisos ADMIN.",
+                    "Las cuentas nuevas se crean con rango Noob. El rango local se asigna por mundo.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
